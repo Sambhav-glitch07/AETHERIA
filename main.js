@@ -1264,10 +1264,34 @@ function applyEnemyGlb(e, gltf, fit) {
     e.curAct = null;
   }
 }
+// shrink big enemy textures so phones don't run out of graphics memory
+function shrinkTextures(root, maxSize) {
+  const done = new Set();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+      if (!m) return;
+      for (const k in m) {
+        const t = m[k];
+        if (!t || !t.isTexture || done.has(t) || !t.image) continue;
+        done.add(t);
+        const im = t.image, w = im.width || 0, h = im.height || 0;
+        if (Math.max(w, h) <= maxSize) continue;
+        try {
+          const sc = maxSize / Math.max(w, h), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          if (im.close) im.close();
+          t.image = c; t.needsUpdate = true;
+        } catch (er) { console.warn('texture shrink failed', er); }
+      }
+    });
+  });
+}
 function loadEnemyGlb() { new GLTFLoader().load(ENEMY_URL,
   (gltf) => {
     try {
-      const root = gltf.scene; root.updateMatrixWorld(true);
+      const root = gltf.scene; shrinkTextures(root, isMobile ? 1024 : 2048); root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       const fit = { s: ENEMY_HEIGHT / size.y, ctr, minY: box.min.y };
       for (const e of enemies) { try { applyEnemyGlb(e, gltf, fit); } catch (er) { console.warn('enemy swap failed', er); } }
