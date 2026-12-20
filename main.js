@@ -9,6 +9,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const MODEL_URL = 'models/aetheria.glb';   // put your character here
 const MODEL_YAW_OFFSET = 0;                // set to Math.PI if the character walks backwards
 const PLAYER_HEIGHT = 1.75;
+const CASTLE_URL = 'models/castle.glb';    // the castle landmark
+const CASTLE_WIDTH = 36;                   // metres (longest side)
+const CASTLE_YAW = 0;                      // turn the castle: 0, Math.PI/2, Math.PI ...
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer:coarse)').matches;
@@ -152,23 +155,31 @@ const stoneMat = new THREE.MeshLambertMaterial({ map: stoneTex });
 const WORLD = 240, HALF = WORLD / 2;
 const START = { x: 0, z: 46 };
 const OBS = { x: -14, z: -58 };
+const CASTLE = { x: 30, z: -70 };
+const CASTLE_GATE = { x: 30, z: -52 };
 const LAKE = { x: -52, z: -6, s: 15 };
 const WATER_Y = -1.5;
 const PATH_PTS = [[0, 46], [7, 33], [2, 21], [-8, 9], [-4, -6], [7, -18], [3, -32], [-9, -44], [-14, -58]];
 const pathCurve = new THREE.CatmullRomCurve3(PATH_PTS.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
 const pathPts = pathCurve.getSpacedPoints(180);
+// road from the observatory to the castle gate
+const PATH2_PTS = [[-14, -58], [-2, -54], [12, -52], [24, -50.5], [30, -49]];
+const pathCurve2 = new THREE.CatmullRomCurve3(PATH2_PTS.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
+const pathPts2 = pathCurve2.getSpacedPoints(70);
 
-function distToPath(x, z) {
-  let best = 1e9;
-  for (let i = 0; i < pathPts.length - 1; i++) {
-    const a = pathPts[i], b = pathPts[i + 1];
+function segMin2(arr, x, z, best) {
+  for (let i = 0; i < arr.length - 1; i++) {
+    const a = arr[i], b = arr[i + 1];
     const abx = b.x - a.x, abz = b.z - a.z;
     const t = clamp(((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1), 0, 1);
     const dx = x - (a.x + abx * t), dz = z - (a.z + abz * t);
     const d = dx * dx + dz * dz;
     if (d < best) best = d;
   }
-  return Math.sqrt(best);
+  return best;
+}
+function distToPath(x, z) {
+  return Math.sqrt(segMin2(pathPts2, x, z, segMin2(pathPts, x, z, 1e9)));
 }
 
 function terrainH(x, z, dp = distToPath(x, z)) {
@@ -182,6 +193,8 @@ function terrainH(x, z, dp = distToPath(x, z)) {
   h -= smooth(70, 100, r) * north * 9;                     // north shore sinks into the water
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   h -= 7 * Math.exp(-(dl * dl) / (2 * LAKE.s * LAKE.s));   // lake
+  const mc = smooth(24, 40, Math.hypot(x - CASTLE.x, z - CASTLE.z));
+  h = h * mc + .05 * (1 - mc);                              // flat ground under the castle
   return h;
 }
 function groundAt(x, z) {
@@ -233,15 +246,15 @@ function pathFrame(t) {
 }
 
 /* ---------- cobblestone path ---------- */
-{
-  const W = 2.1, N = pathPts.length;
+function buildRibbon(pts) {
+  const W = 2.1, N = pts.length;
   const P = [], UV = [], IDX = [];
   let acc = 0;
   for (let i = 0; i < N; i++) {
-    const p = pathPts[i], q = pathPts[Math.min(i + 1, N - 1)], o = pathPts[Math.max(i - 1, 0)];
+    const p = pts[i], q = pts[Math.min(i + 1, N - 1)], o = pts[Math.max(i - 1, 0)];
     const tx = q.x - o.x, tz = q.z - o.z, l = Math.hypot(tx, tz) || 1;
     const nx = -tz / l, nz = tx / l;
-    if (i > 0) acc += p.distanceTo(pathPts[i - 1]);
+    if (i > 0) acc += p.distanceTo(pts[i - 1]);
     P.push(p.x + nx * W, 0.06, p.z + nz * W, p.x - nx * W, 0.06, p.z - nz * W);
     UV.push(0, acc / 3, (W * 2) / 3, acc / 3);
   }
@@ -252,7 +265,9 @@ function pathFrame(t) {
   g.setIndex(IDX); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: cobbleTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   m.receiveShadow = true; scene.add(m);
-
+}
+buildRibbon(pathPts); buildRibbon(pathPts2);
+{
   // start plaza
   const plaza = new THREE.Mesh(new THREE.CircleGeometry(6.2, 28).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: cobbleTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   plaza.material.map = cobbleTex.clone(); plaza.material.map.repeat.set(3, 3); plaza.material.map.needsUpdate = true;
@@ -278,6 +293,7 @@ function scatter(n, o) {
     if (h < (o.minH ?? -0.3) || h > (o.maxH ?? 9)) continue;
     if (Math.hypot(x - OBS.x, z - OBS.z) < (o.obsR ?? 12)) continue;
     if (Math.hypot(x - START.x, z - START.z) < 7.5) continue;
+    if (Math.hypot(x - CASTLE.x, z - CASTLE.z) < 21) continue;
     out.push({ x, y: h, z, dp });
   }
   return out;
@@ -473,6 +489,7 @@ const beacon = new THREE.Group();
 
   const broke = new Set([2, 5, 8]);
   for (let i = 0; i < 10; i++) {
+    if (i === 2) continue;                       // gap where the road enters
     const a = i / 10 * Math.PI * 2;
     pillar(OBS.x + Math.cos(a) * 7, OBS.z + Math.sin(a) * 7, broke.has(i) ? rr(1.6, 3) : 5.2, broke.has(i), .12);
   }
@@ -582,6 +599,7 @@ const mini = (function () {
     else { const t = clamp(h / 5, 0, 1); r = 96 + t * 50; gg = 158 + t * 20; b = 62 + t * 10; }
     if (dp < 2.4 && h > -0.3) { r = 214; gg = 198; b = 150; }
     if (Math.hypot(x - OBS.x, z - OBS.z) < 8) { r = 200; gg = 192; b = 170; }
+    if (Math.abs(x - CASTLE.x) < 15 && Math.abs(z - CASTLE.z) < 15) { r = 150; gg = 142; b = 128; }
     const i = (py * S + px) * 4; img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b; img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
@@ -600,7 +618,7 @@ function drawMinimap() {
   mctx.restore();
 
   // objective marker
-  const dx = OBS.x - player.pos.x, dz = OBS.z - player.pos.z, cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+  const dx = objective.x - player.pos.x, dz = objective.z - player.pos.z, cy = Math.cos(camYaw), sy = Math.sin(camYaw);
   let ox = (dx * cy - dz * sy) * ppm, oy = (dx * sy + dz * cy) * ppm;
   const ol = Math.hypot(ox, oy), lim = R - 12;
   if (ol > lim) { ox *= lim / ol; oy *= lim / ol; }
@@ -625,6 +643,7 @@ function drawMinimap() {
 const player = { pos: new THREE.Vector3(START.x, 0, START.z), vy: 0, onGround: true, face: Math.PI };
 player.pos.y = groundAt(player.pos.x, player.pos.z);
 const vel = new THREE.Vector2();
+const objective = { x: OBS.x, z: OBS.z };
 const playerGroup = new THREE.Group();
 scene.add(playerGroup);
 
@@ -639,6 +658,13 @@ function addFallbackPlayer() {
 }
 
 const loadFill = document.querySelector('#loadBar i'), loadTxt = $('loadTxt');
+let envTex = null;
+function getEnv() {
+  if (!envTex) envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  return envTex;
+}
+let readyParts = 0;
+function partReady() { if (++readyParts >= 2) modelReady(); }
 function modelReady() { loadFill.style.width = '100%'; loadTxt.textContent = 'Ready'; $('go').style.display = 'inline-block'; }
 
 new GLTFLoader().load(MODEL_URL,
@@ -649,8 +675,7 @@ new GLTFLoader().load(MODEL_URL,
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       const s = PLAYER_HEIGHT / size.y;
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      const env = getEnv();
       root.traverse(o => {
         if (!o.isMesh) return;
         o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -682,7 +707,7 @@ new GLTFLoader().load(MODEL_URL,
     } catch (e) {
       console.error(e); addFallbackPlayer(); toast('Model loaded but could not be set up. Using a placeholder.');
     }
-    modelReady();
+    partReady();
   },
   (xhr) => {
     if (xhr.lengthComputable && xhr.total) { const p = xhr.loaded / xhr.total; loadFill.style.width = (p * 100 | 0) + '%'; loadTxt.textContent = 'Loading character… ' + (p * 100 | 0) + '%'; }
@@ -692,9 +717,44 @@ new GLTFLoader().load(MODEL_URL,
     console.warn('Model load failed', err);
     addFallbackPlayer();
     toast('Character not found at ' + MODEL_URL + '. Upload your GLB to the models folder with that name. Using a placeholder for now.', 9000);
-    modelReady();
+    partReady();
   }
 );
+
+/* ---------- castle landmark ---------- */
+let castleLoaded = false;
+new GLTFLoader().load(CASTLE_URL,
+  (gltf) => {
+    try {
+      const root = gltf.scene; root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+      const s = CASTLE_WIDTH / Math.max(size.x, size.z);
+      const env = getEnv();
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = true; o.receiveShadow = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(mt => { if (mt && 'envMapIntensity' in mt) { mt.envMap = env; mt.envMapIntensity = .5; mt.needsUpdate = true; } });
+      });
+      const wrap = new THREE.Group(); wrap.add(root); wrap.scale.setScalar(s);
+      wrap.position.set(-ctr.x * s, -box.min.y * s, -ctr.z * s);
+      const pivot = new THREE.Group(); pivot.rotation.y = CASTLE_YAW; pivot.add(wrap);
+      const holder = new THREE.Group(); holder.position.set(CASTLE.x, terrainH(CASTLE.x, CASTLE.z) - .05, CASTLE.z); holder.add(pivot);
+      scene.add(holder);
+      // the castle is solid for now: ring of blockers around its footprint
+      const hx = size.x * s / 2 * .82, hz = size.z * s / 2 * .82, c = Math.cos(CASTLE_YAW), sn = Math.sin(CASTLE_YAW);
+      const addC = (lx, lz) => colliders.push({ x: CASTLE.x + lx * c + lz * sn, z: CASTLE.z - lx * sn + lz * c, r: 1.7 });
+      for (let x = -hx; x <= hx; x += 2.4) { addC(x, -hz); addC(x, hz); }
+      for (let z = -hz; z <= hz; z += 2.4) { addC(-hx, z); addC(hx, z); }
+      castleLoaded = true;
+    } catch (e) { console.error(e); toast('Castle loaded but could not be set up.'); }
+    partReady();
+  },
+  (xhr) => { if (xhr.total) loadTxt.textContent = 'Loading castle… ' + ((xhr.loaded / xhr.total) * 100 | 0) + '%'; },
+  (err) => { console.warn('Castle load failed', err); toast('Castle not found at ' + CASTLE_URL + '. Upload it to the models folder.', 8000); partReady(); }
+);
+
 
 /* =====================================================================
    INPUT
@@ -833,12 +893,20 @@ function updateCamera(dt) {
   camera.lookAt(camFocus.x + rx, camFocus.y + .15, camFocus.z + rz);
 }
 
-let questTimer = 0, reached = false;
+let questTimer = 0, stage = 0;
 function updateQuest(dt) {
   questTimer -= dt; if (questTimer > 0) return; questTimer = .15;
-  const d = Math.hypot(player.pos.x - OBS.x, player.pos.z - OBS.z);
-  if (d < 6 && !reached) { reached = true; $('qTitle').textContent = 'Aurelis Observatory'; $('qSub').textContent = 'You reached the ancient observatory. More realms are coming.'; }
-  $('qDist').textContent = reached ? '' : Math.round(d) + 'm';
+  const d = Math.hypot(player.pos.x - objective.x, player.pos.z - objective.z);
+  if (stage === 0 && d < 6) {
+    if (castleLoaded) {
+      stage = 1; objective.x = CASTLE_GATE.x; objective.z = CASTLE_GATE.z;
+      $('qTitle').textContent = 'Reach Aetheria Castle'; $('qSub').textContent = 'Follow the old road east to the castle gate';
+      toast('Observatory reached. A road leads east to the castle.', 4500);
+    } else { stage = 9; $('qTitle').textContent = 'Aurelis Observatory'; $('qSub').textContent = 'You reached the observatory. More realms are coming.'; }
+  } else if (stage === 1 && d < 8) {
+    stage = 2; $('qTitle').textContent = 'Aetheria Castle'; $('qSub').textContent = 'You reached the gate. The castle opens in a later update.';
+  }
+  $('qDist').textContent = (stage === 0 || stage === 1) ? Math.round(d) + 'm' : '';
 }
 
 /* =====================================================================
