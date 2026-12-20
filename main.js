@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 /* =====================================================================
    AETHERIA: THE LOST REALMS  -  Step 1: Aurelis Ruins map
@@ -1240,9 +1239,10 @@ for (const camp of CAMPS) {
 }
 
 // ----- use enemy.glb for every enemy (placeholder shapes stay if the file is missing) -----
+let skelClone = (o) => o.clone(true);   // upgraded to SkeletonUtils.clone below if available
 function applyEnemyGlb(e, gltf, fit) {
   while (e.model.children.length) e.model.remove(e.model.children[0]);   // drop placeholder shapes
-  const root = SkeletonUtils.clone(gltf.scene), flash = [];
+  const root = skelClone(gltf.scene), flash = [];
   root.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
@@ -1264,18 +1264,20 @@ function applyEnemyGlb(e, gltf, fit) {
     e.curAct = null;
   }
 }
-new GLTFLoader().load(ENEMY_URL,
+function loadEnemyGlb() { new GLTFLoader().load(ENEMY_URL,
   (gltf) => {
     try {
       const root = gltf.scene; root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       const fit = { s: ENEMY_HEIGHT / size.y, ctr, minY: box.min.y };
-      for (const e of enemies) applyEnemyGlb(e, gltf, fit);
+      for (const e of enemies) { try { applyEnemyGlb(e, gltf, fit); } catch (er) { console.warn('enemy swap failed', er); } }
     } catch (err) { console.error(err); }
   },
   undefined,
   (err) => console.warn('Enemy model not found at ' + ENEMY_URL + ', using placeholder monsters.', err)
-);
+); }
+try { import('three/addons/utils/SkeletonUtils.js').then(m => { skelClone = (o) => m.clone(o); }).catch(() => {}).finally(loadEnemyGlb); }
+catch (err) { loadEnemyGlb(); }
 // plays the right enemy animation (idle / walk / attack) if enemy.glb has any
 function updateEnemyAnims(dt) {
   for (const e of enemies) {
@@ -1626,7 +1628,7 @@ function tick(now) {
   if (started) updateCombat(dt);
   updatePlayer(dt);
   updateCamera(dt);
-  if (started) { updateEnemies(dt); updateEnemyAnims(dt); updateFx(dt); updateCombatUI(dt); }
+  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
 
   sky.position.copy(camera.position);
   sun.position.copy(player.pos).addScaledVector(sunDir, 80);
