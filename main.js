@@ -56,7 +56,8 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
 
 /* ---------- light ---------- */
-scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6d8a4a, 1.25));
+const hemi = new THREE.HemisphereLight(0xdff0ff, 0x6d8a4a, 1.25);
+scene.add(hemi);
 const sunDir = new THREE.Vector3(0.55, 0.6, -0.55).normalize();
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.8);
 sun.castShadow = true;
@@ -198,6 +199,7 @@ function terrainH(x, z, dp = distToPath(x, z)) {
   return h;
 }
 function groundAt(x, z) {
+  if (inside) return 0;
   let h = terrainH(x, z);
   if (Math.hypot(x - OBS.x, z - OBS.z) < 8) h = Math.max(h, 0.12);
   return h;
@@ -421,9 +423,8 @@ for (let i = 0; i < 16; i++) {
   ivyBlobs.push({ x: cx, y: terrainH(cx, cz) + h, z: cz, s: rr(.4, .7) });
 }
 
-// banners at the start plaza
-{
-  const bannerTex = canvasTex(256, 512, (g, w, h) => {
+function makeBannerTex() {
+  return canvasTex(256, 512, (g, w, h) => {
     g.fillStyle = '#1b2a4a'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#d9b865'; g.lineWidth = 6; g.strokeRect(12, 12, w - 24, h - 24);
     g.strokeStyle = 'rgba(217,184,101,.55)'; g.lineWidth = 2; g.strokeRect(24, 24, w - 48, h - 48);
@@ -434,6 +435,11 @@ for (let i = 0; i < 16; i++) {
     g.closePath(); g.fill();
     g.fillStyle = '#e8d9aa'; g.font = 'bold 44px Georgia, serif'; g.textAlign = 'center'; g.fillText('AURELIS', cx, 400);
   });
+}
+
+// banners at the start plaza
+{
+  const bannerTex = makeBannerTex();
   const clothMat = new THREE.MeshLambertMaterial({ map: bannerTex, side: THREE.DoubleSide });
   const poleMat = new THREE.MeshLambertMaterial({ color: 0x2a2f38 });
   for (const [bx, bz, rot] of [[-5, 40.5, Math.PI / 2], [8.2, 38, -Math.PI / 2]]) {
@@ -584,6 +590,113 @@ let waterfallTex = null; const windmillBlades = [];
 buildIvy();
 
 /* =====================================================================
+   MISSIONS WORLD: Aether Shards + castle great hall
+   ===================================================================== */
+let inside = false;
+const interiorColliders = [];
+const IN = { x: 1000, z: 1000 };                 // the great hall lives far away from the outdoor map
+const ALTAR = { x: IN.x, z: IN.z - 6 };
+const DOOR = { x: IN.x, z: IN.z + 21 };
+const SHARDS_NEEDED = 5;
+let shardCount = 0;
+
+let _glow = null;
+function glowTex() {
+  if (!_glow) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    _glow = new THREE.CanvasTexture(c); _glow.colorSpace = THREE.SRGBColorSpace;
+  }
+  return _glow;
+}
+
+// ----- Aether Shards (collect by walking into them) -----
+const shards = [];
+{
+  const geo = new THREE.OctahedronGeometry(.32, 0).scale(1, 1.6, 1);
+  const mat = new THREE.MeshBasicMaterial({ color: 0x8ff3ff });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beamGeo = new THREE.CylinderGeometry(.18, .18, 7, 8, 1, true);
+  const spots = [[.14, 7], [.36, -8], [.55, 7.5], [.77, -7.5], [.93, 8]];
+  for (const [t, off] of spots) {
+    const f = pathFrame(t), x = f.p.x + f.nx * off, z = f.p.z + f.nz * off;
+    const g = new THREE.Group(); g.position.set(x, groundAt(x, z), z);
+    const m = new THREE.Mesh(geo, mat); m.position.y = 1.3; g.add(m);
+    const b = new THREE.Mesh(beamGeo, beamMat); b.position.y = 3.5; g.add(b);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0x7fe9ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .8 }));
+    gl.scale.set(2.2, 2.2, 1); gl.position.y = 1.3; g.add(gl);
+    scene.add(g); shards.push({ x, z, group: g, mesh: m, taken: false });
+  }
+}
+
+// ----- castle great hall -----
+const hall = { crystal: null, orbit: [], beam: null, light: null, awakened: false };
+function stoneBox(w, h, d, scale = 3) {
+  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv;
+  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) { const i = f * 4 + v; uv.setXY(i, uv.getX(i) * dims[f][0] / scale, uv.getY(i) * dims[f][1] / scale); }
+  return g;
+}
+{
+  const put = (o, x, y, z) => { o.position.set(IN.x + x, y, IN.z + z); scene.add(o); return o; };
+  const solid = (w, h, d, x, y, z, mat = stoneMat) => put(new THREE.Mesh(stoneBox(w, h, d), mat), x, y, z);
+  const gold = new THREE.MeshLambertMaterial({ color: 0xc9a24a });
+
+  solid(26, .6, 48, 0, -.3, 0);                     // floor
+  solid(26, 1, 48, 0, 15.5, 0);                     // ceiling
+  solid(26, 15, 1, 0, 7.5, -22.5);                  // north wall
+  solid(1, 15, 46, -12.5, 7.5, 0); solid(1, 15, 46, 12.5, 7.5, 0);
+  solid(9.5, 15, 1, -8.25, 7.5, 22.5); solid(9.5, 15, 1, 8.25, 7.5, 22.5); solid(7, 5, 1, 0, 12.5, 22.5);   // south wall with a doorway
+
+  const daylight = new THREE.Mesh(new THREE.PlaneGeometry(7, 10), new THREE.MeshBasicMaterial({ color: 0xdfeeff, side: THREE.DoubleSide, fog: false }));
+  daylight.rotation.y = Math.PI; put(daylight, 0, 5, 23.4);
+  put(new THREE.Mesh(new THREE.PlaneGeometry(5, 9), new THREE.MeshBasicMaterial({ color: 0xbfe3ff, fog: false })), 0, 8.5, -21.9);
+
+  // carpet
+  put(new THREE.Mesh(new THREE.PlaneGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x7a1f2b })), 0, .02, 0);
+  for (const sx of [-1, 1]) put(new THREE.Mesh(new THREE.PlaneGeometry(.22, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd9b865 })), sx * 2.4, .03, 0);
+
+  // pillars + torches
+  const shaftG = new THREE.CylinderGeometry(.8, .95, 15, 10);
+  const torchBase = new THREE.MeshLambertMaterial({ color: 0x2b2118 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa640 });
+  const sprMat = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa24a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .9 });
+  for (const sx of [-1, 1]) for (const z of [-16, -8, 0, 8, 16]) {
+    put(new THREE.Mesh(shaftG, stoneMat), sx * 8.5, 7.5, z);
+    put(new THREE.Mesh(new THREE.BoxGeometry(2.1, .6, 2.1), stoneMat), sx * 8.5, .3, z);
+    interiorColliders.push({ x: IN.x + sx * 8.5, z: IN.z + z, r: .95 });
+    put(new THREE.Mesh(new THREE.BoxGeometry(.25, .9, .25), torchBase), sx * 7.55, 4.1, z);
+    put(new THREE.Mesh(new THREE.ConeGeometry(.22, .55, 6), flameMat), sx * 7.55, 4.85, z);
+    const sp = new THREE.Sprite(sprMat); sp.scale.set(3.2, 3.2, 1); put(sp, sx * 7.55, 4.9, z);
+  }
+  // banners
+  const cloth = new THREE.MeshLambertMaterial({ map: makeBannerTex(), side: THREE.DoubleSide });
+  for (const sx of [-1, 1]) for (const z of [-12, -4, 4, 12]) {
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5), cloth); b.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2; put(b, sx * 11.9, 9, z);
+  }
+  // throne dais
+  solid(16, .5, 7, 0, .25, -18.5); solid(11, .5, 5, 0, .75, -19.3); solid(6, .5, 3.2, 0, 1.25, -19.9);
+  solid(2.2, 1.2, 1.8, 0, 2.1, -19.9, gold); solid(2.6, 5, .5, 0, 4.5, -20.9, gold);
+  solid(.4, 1.6, 1.8, -1.3, 2.3, -19.9, gold); solid(.4, 1.6, 1.8, 1.3, 2.3, -19.9, gold);
+  for (let x = -8; x <= 8; x += 2) interiorColliders.push({ x: IN.x + x, z: IN.z - 15, r: 1.3 });
+
+  // Aether altar
+  put(new THREE.Mesh(new THREE.CylinderGeometry(1, 1.3, 1.4, 8), stoneMat), 0, .7, -6);
+  hall.crystal = put(new THREE.Mesh(new THREE.OctahedronGeometry(.75, 0).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x5f93a3 })), 0, 3.1, -6);
+  put(new THREE.Mesh(new THREE.RingGeometry(2.6, 3, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: .45 })), 0, .04, -6);
+  interiorColliders.push({ x: ALTAR.x, z: ALTAR.z, r: 1.5 });
+  hall.light = put(new THREE.PointLight(0x7fe9ff, 14, 26, 2), 0, 3.2, -6);
+  for (let i = 0; i < 5; i++) {
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(.22, 0).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
+    m.visible = false; scene.add(m); hall.orbit.push(m);
+  }
+  hall.beam = put(new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 15, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: .28, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })), 0, 7.5, -6);
+  hall.beam.visible = false;
+}
+
+/* =====================================================================
    MINIMAP
    ===================================================================== */
 const mini = (function () {
@@ -612,19 +725,40 @@ function drawMinimap() {
   mctx.clearRect(0, 0, S, S);
   mctx.save();
   mctx.beginPath(); mctx.arc(c, c, R + 4, 0, 7); mctx.clip();
-  mctx.fillStyle = '#2b4a5a'; mctx.fillRect(0, 0, S, S);
-  mctx.translate(c, c); mctx.rotate(camYaw); mctx.scale(sc, sc);
-  mctx.drawImage(mini.canvas, -(player.pos.x + HALF) * mini.mpp, -(player.pos.z + HALF) * mini.mpp);
+  mctx.fillStyle = inside ? '#14100c' : '#2b4a5a'; mctx.fillRect(0, 0, S, S);
+  mctx.translate(c, c); mctx.rotate(camYaw);
+  if (inside) {
+    const k = R / 24, ox = player.pos.x, oz = player.pos.z;
+    mctx.scale(k, k);
+    mctx.fillStyle = '#4a4034'; mctx.fillRect(IN.x - 12 - ox, IN.z - 22 - oz, 24, 44);
+    mctx.fillStyle = '#7a1f2b'; mctx.fillRect(IN.x - 2.5 - ox, IN.z - 20 - oz, 5, 40);
+    mctx.fillStyle = '#9a9384';
+    for (const cl of interiorColliders) { mctx.beginPath(); mctx.arc(cl.x - ox, cl.z - oz, .8, 0, 7); mctx.fill(); }
+    mctx.fillStyle = '#7fe9ff'; mctx.beginPath(); mctx.arc(ALTAR.x - ox, ALTAR.z - oz, 1.3, 0, 7); mctx.fill();
+    mctx.fillStyle = '#dfeeff'; mctx.fillRect(DOOR.x - 3.5 - ox, DOOR.z + .6 - oz, 7, 1.2);
+  } else {
+    mctx.scale(sc, sc);
+    mctx.drawImage(mini.canvas, -(player.pos.x + HALF) * mini.mpp, -(player.pos.z + HALF) * mini.mpp);
+    mctx.fillStyle = '#7fe9ff'; mctx.strokeStyle = '#06222a'; mctx.lineWidth = 1.5 / sc;
+    for (const sh of shards) {
+      if (sh.taken) continue;
+      mctx.beginPath(); mctx.arc((sh.x - player.pos.x) * mini.mpp, (sh.z - player.pos.z) * mini.mpp, 4.5 / sc, 0, 7); mctx.fill(); mctx.stroke();
+    }
+  }
   mctx.restore();
 
-  // objective marker
-  const dx = objective.x - player.pos.x, dz = objective.z - player.pos.z, cy = Math.cos(camYaw), sy = Math.sin(camYaw);
-  let ox = (dx * cy - dz * sy) * ppm, oy = (dx * sy + dz * cy) * ppm;
-  const ol = Math.hypot(ox, oy), lim = R - 12;
-  if (ol > lim) { ox *= lim / ol; oy *= lim / ol; }
-  mctx.save(); mctx.translate(c + ox, c + oy); mctx.rotate(Math.PI / 4);
-  mctx.fillStyle = '#ffd34d'; mctx.strokeStyle = '#3b2a00'; mctx.lineWidth = 2;
-  mctx.fillRect(-7, -7, 14, 14); mctx.strokeRect(-7, -7, 14, 14); mctx.restore();
+  // mission marker
+  const obj = getObjective();
+  if (obj) {
+    const kk = inside ? R / 24 : ppm;
+    const dx = obj.x - player.pos.x, dz = obj.z - player.pos.z, cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+    let ox = (dx * cy - dz * sy) * kk, oy = (dx * sy + dz * cy) * kk;
+    const ol = Math.hypot(ox, oy), lim = R - 12;
+    if (ol > lim) { ox *= lim / ol; oy *= lim / ol; }
+    mctx.save(); mctx.translate(c + ox, c + oy); mctx.rotate(Math.PI / 4);
+    mctx.fillStyle = '#ffd34d'; mctx.strokeStyle = '#3b2a00'; mctx.lineWidth = 2;
+    mctx.fillRect(-7, -7, 14, 14); mctx.strokeRect(-7, -7, 14, 14); mctx.restore();
+  }
 
   // player arrow
   mctx.save(); mctx.translate(c, c); mctx.rotate(player.face - camYaw + Math.PI);
@@ -643,7 +777,6 @@ function drawMinimap() {
 const player = { pos: new THREE.Vector3(START.x, 0, START.z), vy: 0, onGround: true, face: Math.PI };
 player.pos.y = groundAt(player.pos.x, player.pos.z);
 const vel = new THREE.Vector2();
-const objective = { x: OBS.x, z: OBS.z };
 const playerGroup = new THREE.Group();
 scene.add(playerGroup);
 
@@ -827,9 +960,12 @@ $('go').addEventListener('click', async () => {
 /* =====================================================================
    UPDATE
    ===================================================================== */
-function walkable(x, z) { return Math.hypot(x, z) < 92 && groundAt(x, z) > -0.9; }
+function walkable(x, z) {
+  if (inside) return Math.abs(x - IN.x) < 11.4 && Math.abs(z - IN.z) < 21.2;
+  return Math.hypot(x, z) < 92 && groundAt(x, z) > -0.9;
+}
 function collide(p) {
-  for (const c of colliders) {
+  for (const c of (inside ? interiorColliders : colliders)) {
     const dx = p.x - c.x, dz = p.z - c.z, rad = c.r + .35, d2 = dx * dx + dz * dz;
     if (d2 < rad * rad && d2 > 1e-6) { const d = Math.sqrt(d2), k = (rad - d) / d; p.x += dx * k; p.z += dz * k; }
   }
@@ -843,7 +979,7 @@ function updatePlayer(dt) {
   const mag = Math.min(1, Math.hypot(ix, iy));
   const sprint = sprintBtn || keys.ShiftLeft || keys.ShiftRight;
   let tvx = 0, tvz = 0;
-  if (started && mag > .08) {
+  if (started && !transitioning && mag > .08) {
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     let mx = -s * iy + c * ix, mz = -c * iy - s * ix; const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
     const sp = (sprint ? 8.2 : 4.6) * mag; tvx = mx * sp; tvz = mz * sp;
@@ -883,30 +1019,121 @@ const camFocus = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos
 function updateCamera(dt) {
   const t = new THREE.Vector3(player.pos.x, player.pos.y + 1.55, player.pos.z);
   camFocus.lerp(t, 1 - Math.exp(-dt * 14));
+  const dist = inside ? Math.min(camDist, 4.8) : camDist;
   const cp = Math.cos(camPitch), s = Math.sin(camYaw), c = Math.cos(camYaw);
   const shoulder = started ? .6 : 0;
   const rx = c * shoulder, rz = -s * shoulder;
-  const cx = camFocus.x + s * cp * camDist + rx, cz = camFocus.z + c * cp * camDist + rz;
-  let cy = camFocus.y + Math.sin(camPitch) * camDist;
-  cy = Math.max(cy, terrainH(cx, cz) + .7);
+  let cx = camFocus.x + s * cp * dist + rx, cz = camFocus.z + c * cp * dist + rz;
+  let cy = camFocus.y + Math.sin(camPitch) * dist;
+  if (inside) { cx = clamp(cx, IN.x - 11.6, IN.x + 11.6); cz = clamp(cz, IN.z - 21.4, IN.z + 21.4); cy = clamp(cy, .8, 13.5); }
+  else cy = Math.max(cy, terrainH(cx, cz) + .7);
   camera.position.set(cx, cy, cz);
   camera.lookAt(camFocus.x + rx, camFocus.y + .15, camFocus.z + rz);
 }
 
-let questTimer = 0, stage = 0;
-function updateQuest(dt) {
+/* =====================================================================
+   MISSIONS + INTERACTIONS
+   ===================================================================== */
+function nearestShard() {
+  let best = null, bd = 1e9;
+  for (const sh of shards) { if (sh.taken) continue; const d = Math.hypot(sh.x - player.pos.x, sh.z - player.pos.z); if (d < bd) { bd = d; best = sh; } }
+  return best;
+}
+const MISSIONS = [
+  { id: 'ruins', title: 'Explore Aurelis Ruins', sub: 'Head to the ancient observatory', target: () => OBS, done: (d) => d < 6 },
+  { id: 'shards', title: 'Gather Aether Shards', sub: () => `Find the glowing crystals around the ruins (${shardCount}/${SHARDS_NEEDED})`, target: nearestShard, done: () => shardCount >= SHARDS_NEEDED },
+  { id: 'castle', title: 'Reach Aetheria Castle', sub: 'Follow the old road east to the castle gate', target: () => CASTLE_GATE, done: (d) => !inside && d < 8 },
+  { id: 'enter', title: 'Enter the castle', sub: 'Stand at the gate and press the button', target: () => CASTLE_GATE, done: () => inside },
+  { id: 'altar', title: 'Awaken the Aether Crystal', sub: 'Place the shards on the altar in the great hall', target: () => ALTAR, done: () => hall.awakened }
+];
+const missionList = () => castleLoaded ? MISSIONS : MISSIONS.slice(0, 2);
+let mIdx = 0, questTimer = 0, lastListKey = '';
+function getObjective() { const l = missionList(); return mIdx < l.length ? l[mIdx].target() : null; }
+
+function refreshQuestList() {
+  const l = missionList(), key = mIdx + ':' + l.length; if (key === lastListKey) return; lastListKey = key;
+  $('qList').innerHTML = l.map((m, i) => `<div class="${i < mIdx ? 'done' : i === mIdx ? 'cur' : ''}">${m.title}</div>`).join('');
+}
+function updateMissions(dt) {
   questTimer -= dt; if (questTimer > 0) return; questTimer = .15;
-  const d = Math.hypot(player.pos.x - objective.x, player.pos.z - objective.z);
-  if (stage === 0 && d < 6) {
-    if (castleLoaded) {
-      stage = 1; objective.x = CASTLE_GATE.x; objective.z = CASTLE_GATE.z;
-      $('qTitle').textContent = 'Reach Aetheria Castle'; $('qSub').textContent = 'Follow the old road east to the castle gate';
-      toast('Observatory reached. A road leads east to the castle.', 4500);
-    } else { stage = 9; $('qTitle').textContent = 'Aurelis Observatory'; $('qSub').textContent = 'You reached the observatory. More realms are coming.'; }
-  } else if (stage === 1 && d < 8) {
-    stage = 2; $('qTitle').textContent = 'Aetheria Castle'; $('qSub').textContent = 'You reached the gate. The castle opens in a later update.';
+  const l = missionList();
+  refreshQuestList();
+  if (mIdx >= l.length) {
+    $('qTitle').textContent = 'Chapter 1 complete';
+    $('qSub').textContent = castleLoaded ? 'The Aether Crystal is awake. More realms are coming.' : 'All shards found. More realms are coming.';
+    $('qDist').textContent = ''; return;
   }
-  $('qDist').textContent = (stage === 0 || stage === 1) ? Math.round(d) + 'm' : '';
+  const m = l[mIdx], tg = m.target(), d = tg ? Math.hypot(player.pos.x - tg.x, player.pos.z - tg.z) : 0;
+  if (m.done(d)) { toast('Mission complete: ' + m.title, 3200); mIdx++; questTimer = 0; return; }
+  $('qTitle').textContent = m.title;
+  $('qSub').textContent = typeof m.sub === 'function' ? m.sub() : m.sub;
+  $('qDist').textContent = tg ? Math.round(d) + 'm' : '';
+}
+$('quest').addEventListener('click', () => $('qList').classList.toggle('open'));
+
+// ----- interior switching -----
+let transitioning = false;
+function fadeTo(fn) {
+  transitioning = true; const f = $('fade'); f.style.opacity = 1;
+  setTimeout(() => { fn(); setTimeout(() => { f.style.opacity = 0; transitioning = false; }, 160); }, 480);
+}
+function setInterior(on) {
+  inside = on;
+  if (on) { hemi.color.set(0xffe6c0); hemi.groundColor.set(0x6a5744); hemi.intensity = 1.7; sun.intensity = 0; scene.fog.color.set(0x16110d); scene.fog.near = 20; scene.fog.far = 70; }
+  else { hemi.color.set(0xdff0ff); hemi.groundColor.set(0x6d8a4a); hemi.intensity = 1.25; sun.intensity = 2.8; scene.fog.color.set(FOG_COLOR); scene.fog.near = 90; scene.fog.far = 560; }
+}
+function teleport(x, z, face, yaw) {
+  player.pos.set(x, groundAt(x, z), z); player.vy = 0; player.onGround = true; vel.set(0, 0);
+  player.face = face; camYaw = yaw; camPitch = .28; camFocus.set(x, player.pos.y + 1.55, z);
+  playerGroup.position.copy(player.pos);
+}
+function enterCastle() { fadeTo(() => { setInterior(true); teleport(IN.x, IN.z + 19, Math.PI, 0); }); }
+function leaveCastle() { fadeTo(() => { setInterior(false); teleport(CASTLE_GATE.x, CASTLE_GATE.z + 2.5, 0, Math.PI); }); }
+function tryEnter() {
+  if (mIdx < 3) toast('The castle gate is sealed. Finish your current mission first.', 3500);
+  else enterCastle();
+}
+function useAltar() {
+  if (hall.awakened) { toast('The crystal hums softly.', 2000); return; }
+  if (shardCount < SHARDS_NEEDED) { toast(`The crystal is dim. It needs ${SHARDS_NEEDED} Aether Shards (${shardCount}/${SHARDS_NEEDED}).`, 3500); return; }
+  hall.awakened = true;
+  hall.crystal.material.color.set(0xfff2b0); hall.crystal.scale.setScalar(1.3);
+  hall.beam.visible = true; hall.light.intensity = 60; hall.orbit.forEach(m => { m.visible = true; });
+  toast('The Aether Crystal awakens!', 4500); questTimer = 0;
+}
+function currentAction() {
+  if (transitioning || !started) return null;
+  const px = player.pos.x, pz = player.pos.z;
+  if (!inside) {
+    if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < 6) return { label: 'Enter castle', run: tryEnter };
+  } else {
+    if (Math.hypot(px - ALTAR.x, pz - ALTAR.z) < 4) return { label: hall.awakened ? 'Aether Crystal' : (shardCount >= SHARDS_NEEDED ? 'Place Aether Shards' : 'Examine crystal'), run: useAltar };
+    if (Math.hypot(px - DOOR.x, pz - DOOR.z) < 4.5) return { label: 'Leave castle', run: leaveCastle };
+  }
+  return null;
+}
+let lastActionLabel = '';
+$('bAct').addEventListener('pointerdown', (e) => { e.preventDefault(); const a = currentAction(); if (a) a.run(); });
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyE' || e.code === 'Enter') { const a = currentAction(); if (a) a.run(); } });
+
+function updateWorld(dt) {
+  const t = performance.now() / 1000;
+  for (const sh of shards) {
+    if (sh.taken) continue;
+    sh.mesh.rotation.y += dt * 1.6; sh.mesh.position.y = 1.3 + Math.sin(t * 2 + sh.x) * .15;
+    if (!inside && Math.hypot(player.pos.x - sh.x, player.pos.z - sh.z) < 1.7 && Math.abs(player.pos.y - sh.group.position.y) < 2.4) {
+      sh.taken = true; scene.remove(sh.group); shardCount++; questTimer = 0;
+      toast(`Aether Shard ${shardCount}/${SHARDS_NEEDED}`, 2200);
+    }
+  }
+  if (hall.crystal) {
+    hall.crystal.rotation.y += dt * 1.1; hall.crystal.position.y = 3.1 + Math.sin(t * 1.5) * .12;
+    if (hall.awakened) hall.orbit.forEach((m, i) => {
+      const a = t * .9 + i * Math.PI * 2 / 5; m.position.set(ALTAR.x + Math.cos(a) * 1.9, 3.1 + Math.sin(t * 2 + i) * .2, ALTAR.z + Math.sin(a) * 1.9); m.rotation.y = t * 2;
+    });
+  }
+  const a = currentAction(), label = a ? a.label : '';
+  if (label !== lastActionLabel) { lastActionLabel = label; const b = $('bAct'); b.textContent = label; b.classList.toggle('show', !!a); }
 }
 
 /* =====================================================================
@@ -930,7 +1157,7 @@ function tick(now) {
   if (waterfallTex) waterfallTex.offset.y -= dt * .9;
   for (const w of windmillBlades) w.rotation.z += dt * .5;
 
-  if (started) { updateQuest(dt); drawMinimap(); }
+  if (started) { updateMissions(dt); updateWorld(dt); drawMinimap(); }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(tick);
