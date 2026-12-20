@@ -16,7 +16,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,2 54,30 32,62 10,30' fill='%237fe9ff' stroke='%23e3c677' stroke-width='4'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root{
     --gold:#e3c677; --gold-hi:#fff0b8; --gold-dim:rgba(227,198,119,.5); --cyan:#7fe9ff;
@@ -29,36 +29,55 @@
   @media (max-height:480px){ :root{ --map:112px } }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;overflow:hidden;background:#0a111b;color:#fff;
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    font-family:'Nunito Sans',system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
     -webkit-tap-highlight-color:transparent;overscroll-behavior:none}
   canvas#game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  /* ---------- screen grading ---------- */
+  #vignette{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse 85% 80% at 50% 48%,rgba(0,0,0,0) 52%,rgba(4,10,20,.5) 100%)}
+  #grade{position:fixed;inset:0;pointer-events:none;mix-blend-mode:soft-light;opacity:.55;
+    background:linear-gradient(180deg,rgba(255,196,120,.55) 0%,rgba(255,255,255,0) 45%,rgba(60,110,190,.5) 100%)}
+  body:not(.playing) #vignette,body:not(.playing) #grade{display:none}
 
   /* ---------- HUD ---------- */
   #hud{position:fixed;inset:0;pointer-events:none;display:none}
   body.playing #hud{display:block}
 
   /* player card */
-  #card{position:absolute;left:calc(var(--sl) + 10px);top:calc(var(--st) + 10px);display:flex;gap:9px;align-items:center;
-    padding:6px 14px 7px 6px;border-radius:40px 14px 14px 40px;
-    background:linear-gradient(90deg,var(--panel-hi),var(--panel));border:1px solid var(--edge);
-    box-shadow:0 4px 16px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.12);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-  #avatar{width:46px;height:46px;flex:none;border-radius:50%;border:2px solid var(--gold);
-    background:radial-gradient(circle at 35% 30%,#f2f7ff,#8a9bb3 70%);
-    display:grid;place-items:center;font:900 21px var(--title);color:#1b2433;
-    box-shadow:0 0 0 3px rgba(0,0,0,.3),0 0 14px rgba(227,198,119,.45)}
-  #pname{font:700 13px var(--title);letter-spacing:.08em;text-shadow:0 1px 3px #000;color:var(--gold-hi)}
-  .bar{position:relative;width:150px;height:11px;margin-top:4px;background:rgba(0,0,0,.55);
-    border:1px solid rgba(255,255,255,.28);border-radius:6px;overflow:hidden}
-  .bar::before{content:'HP';position:absolute;left:6px;top:50%;transform:translateY(-50%);z-index:2;
-    font:700 7px/1 system-ui,sans-serif;letter-spacing:.12em;color:rgba(255,255,255,.92);text-shadow:0 1px 2px #000}
-  .bar.mp::before{content:'MP'}
+  #card{position:absolute;left:calc(var(--sl) + 10px);top:calc(var(--st) + 10px);display:flex;gap:10px;align-items:center;
+    padding:7px 16px 8px 7px;border-radius:44px 16px 16px 44px;
+    background:linear-gradient(90deg,rgba(24,34,52,.82),rgba(10,16,26,.6));border:1px solid rgba(227,198,119,.35);
+    box-shadow:0 4px 18px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.12),inset 0 0 0 1px rgba(0,0,0,.35);
+    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .avWrap{position:relative;width:54px;height:54px;flex:none}
+  #avatar{width:54px;height:54px;border-radius:50%;border:2.5px solid var(--gold);overflow:hidden;
+    background:radial-gradient(circle at 50% 30%,#2c4766,#0d1624 75%);
+    box-shadow:0 0 0 3px rgba(0,0,0,.35),0 0 0 4.5px rgba(227,198,119,.35),0 0 16px rgba(127,233,255,.28)}
+  #avatar svg{display:block;width:100%;height:100%}
+  #lv{position:absolute;right:-7px;bottom:-5px;min-width:30px;padding:2px 6px 2px;border-radius:9px;text-align:center;
+    font:900 10px var(--title);letter-spacing:.04em;color:#2a1f06;margin:0;
+    background:linear-gradient(#fff0b8,#d9ae4b 60%,#b58a2e);border:1.5px solid #6e5420;box-shadow:0 2px 5px rgba(0,0,0,.55)}
+  #pname{font:700 13px var(--title);letter-spacing:.1em;text-shadow:0 1px 3px #000;color:var(--gold-hi);text-transform:uppercase}
+  .bar{position:relative;width:158px;height:15px;margin-top:4px;background:linear-gradient(#05080e,#0e1622);
+    border:1.5px solid rgba(227,198,119,.7);border-radius:8px;overflow:hidden;
+    box-shadow:0 1px 3px rgba(0,0,0,.6),inset 0 2px 4px rgba(0,0,0,.7)}
+  .bar.mp{height:12px;border-color:rgba(127,200,255,.65)}
+  .bar::before{content:'HP';position:absolute;left:7px;top:50%;transform:translateY(-50%);z-index:3;
+    font:800 7.5px/1 var(--title);letter-spacing:.14em;color:#fff;text-shadow:0 1px 2px #000}
+  .bar.mp::before{content:'MP';font-size:6.5px}
+  .bar::after{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:6px;
+    background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),rgba(0,0,0,.38) calc(10% - 1px),rgba(0,0,0,.38) 10%),
+               linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,0) 55%)}
+  .bar .num{position:absolute;right:7px;top:50%;transform:translateY(-50%);z-index:3;font:800 8.5px/1 'Nunito Sans',sans-serif;
+    letter-spacing:.04em;color:#fff;text-shadow:0 1px 2px #000,0 0 4px rgba(0,0,0,.8)}
+  .bar.mp .num{font-size:7.5px}
   .bar i{display:block;height:100%;width:100%;transition:width .25s ease-out;
-    background:linear-gradient(#a6ee82,#58b843 55%,#3f8f31);
-    box-shadow:inset 0 2px 2px rgba(255,255,255,.35),inset 0 -3px 4px rgba(0,0,0,.25)}
-  .bar.mp i{width:72%;background:linear-gradient(#9fe3ff,#459fe0 55%,#2f78b5)}
-  #lv{display:inline-block;margin-top:4px;padding:1px 8px;border-radius:8px;font:700 10px var(--title);letter-spacing:.1em;
-    color:#241c08;background:linear-gradient(#ffe9a3,#d9b04f);text-shadow:none}
+    background:linear-gradient(#b9f29a,#5fbf45 50%,#3a8f2f);box-shadow:inset 0 -3px 4px rgba(0,0,0,.28)}
+  .bar i.low{background:linear-gradient(#ff9a86,#e0402e 50%,#a52418);animation:lowhp .9s ease-in-out infinite}
+  @keyframes lowhp{50%{filter:brightness(1.35)}}
+  .bar.mp i{width:72%;background:linear-gradient(#b4ebff,#4aa6e6 50%,#2f78b8)}
 
   /* right column: minimap + quest */
   #rightCol{position:absolute;right:calc(var(--sr) + 10px);top:calc(var(--st) + 8px);display:flex;flex-direction:column;align-items:flex-end;gap:7px}
@@ -72,7 +91,8 @@
     border-right:3px solid var(--gold);border-radius:10px 0 0 10px;text-shadow:0 1px 3px #000}
   #qTitle{font:700 12.5px var(--title);letter-spacing:.03em;color:var(--gold-hi)}
   #qTitle::before{content:'◆ ';font-size:8px;color:var(--gold);vertical-align:1px}
-  #qSub{font-size:11.5px;opacity:.92;margin-top:3px;line-height:1.35}
+  #qTitle::after{content:'';display:block;height:1px;margin:4px 0 0 auto;width:70%;background:linear-gradient(270deg,var(--gold),transparent)}
+  #qSub{font-size:11.5px;opacity:.92;margin-top:4px;line-height:1.35}
   #qDist{display:inline-block;font-size:11px;color:var(--gold);margin-top:2px;font-weight:700}
   #qDist:empty{display:none}
   #qList{display:none;margin-top:7px;padding-top:6px;border-top:1px solid var(--gold-dim);font-size:11.5px;line-height:1.75}
@@ -96,7 +116,7 @@
     background:radial-gradient(circle at 35% 28%,rgba(255,255,255,.2),rgba(14,20,32,.62) 62%);
     color:#fff;font:700 9px system-ui,sans-serif;letter-spacing:.06em;
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;cursor:pointer;
-    overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.2);
+    overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.2),inset 0 0 0 3px rgba(0,0,0,.28),inset 0 0 0 4px rgba(255,255,255,.16);
     transition:scale .08s,background .1s,border-color .1s;text-shadow:0 1px 2px #000}
   .btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;
     filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
@@ -229,14 +249,35 @@
 <body>
 <canvas id="game"></canvas>
 
+<div id="vignette"></div><div id="grade"></div>
 <div id="hud">
   <div id="card">
-    <div id="avatar">A</div>
+    <div class="avWrap">
+      <div id="avatar">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <defs>
+            <linearGradient id="hm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fa3ba"/><stop offset=".55" stop-color="#4f6075"/><stop offset="1" stop-color="#27313f"/></linearGradient>
+            <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset="1" stop-color="#b9893a"/></linearGradient>
+            <radialGradient id="eg"><stop offset="0" stop-color="#e8ffff"/><stop offset=".5" stop-color="#6ff0ff"/><stop offset="1" stop-color="#6ff0ff" stop-opacity="0"/></radialGradient>
+          </defs>
+          <path d="M14 30C8 26 5 18 7 9c5 2 9 6 11 12z" fill="url(#gd)" stroke="#6e5420" stroke-width="1"/>
+          <path d="M50 30c6-4 9-12 7-21-5 2-9 6-11 12z" fill="url(#gd)" stroke="#6e5420" stroke-width="1"/>
+          <path d="M32 7c-12 0-19 8-19 19v13c0 10 8 18 19 20 11-2 19-10 19-20V26C51 15 44 7 32 7z" fill="url(#hm)" stroke="#1b232e" stroke-width="1.5"/>
+          <path d="M32 7v18" stroke="url(#gd)" stroke-width="3" stroke-linecap="round"/>
+          <path d="M14 27h36" stroke="url(#gd)" stroke-width="2.4"/>
+          <path d="M16 31l12 3 4 2 4-2 12-3v7c-4 2-9 3-16 3s-12-1-16-3z" fill="#0c1118"/>
+          <ellipse cx="24" cy="34.6" rx="6.5" ry="3.4" fill="url(#eg)"/><ellipse cx="40" cy="34.6" rx="6.5" ry="3.4" fill="url(#eg)"/>
+          <circle cx="24" cy="34.6" r="1.5" fill="#fff"/><circle cx="40" cy="34.6" r="1.5" fill="#fff"/>
+          <path d="M22 50h20M24 54h16M27 58h10" stroke="#1b232e" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+          <path d="M20 12c3-3 7-4 12-4" stroke="#fff" stroke-opacity=".45" stroke-width="2" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div id="lv">Lv.60</div>
+    </div>
     <div>
       <div id="pname">Aetheria</div>
-      <div class="bar"><i id="hpFill"></i></div>
-      <div class="bar mp"><i id="mpFill"></i></div>
-      <div id="lv">Lv.60</div>
+      <div class="bar"><i id="hpFill"></i><span class="num" id="hpTxt">100 / 100</span></div>
+      <div class="bar mp"><i id="mpFill"></i><span class="num" id="mpTxt">100 / 100</span></div>
     </div>
   </div>
 
