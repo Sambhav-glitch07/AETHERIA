@@ -1246,7 +1246,13 @@ function applyEnemyGlb(e, gltf, fit) {
   root.traverse(o => {
     if (!o.isMesh) return;
     o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
-    const own = (m) => { const c = m.clone(); if (c.emissive) flash.push(c); return c; };   // own copy so hit-flash is per enemy
+    const own = (m) => {
+      const c = m.clone(); if (c.emissive) flash.push(c);
+      if ('envMapIntensity' in c) { c.envMap = getEnv(); c.envMapIntensity = 1.1; }   // metal needs an environment, otherwise it renders black
+      if ('metalness' in c) { c.metalness = Math.min(c.metalness, .35); c.roughness = Math.max(c.roughness, .55); }
+      if (c.color) c.color.multiplyScalar(1.45);
+      c.needsUpdate = true; return c;
+    };   // own copy so hit-flash is per enemy
     o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
   });
   const wrap = new THREE.Group(); wrap.add(root); wrap.scale.setScalar(fit.s);
@@ -1640,6 +1646,80 @@ function drawBigMap() {
 }
 
 /* =====================================================================
+   ATMOSPHERE  (grass wind, floating aether motes, butterflies)
+   ===================================================================== */
+const windU = { value: 0 };
+try {   // grass sways in the wind
+  scene.traverse(o => {
+    if (!o.isInstancedMesh || !o.geometry || o.geometry.type !== 'ConeGeometry' || Math.abs(o.geometry.parameters.radius - .09) > 1e-4) return;
+    o.material.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = windU;
+      sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+         vec3 ip = vec3(instanceMatrix[3][0], 0., instanceMatrix[3][2]);
+         float sw = transformed.y;
+         transformed.x += (sin(uWind * 1.7 + ip.x * .35 + ip.z * .22) + .4 * sin(uWind * 3.1 + ip.z * .6)) * sw * .32;
+         transformed.z += cos(uWind * 1.4 + ip.z * .3 + ip.x * .15) * sw * .22;`);
+    };
+    o.material.needsUpdate = true;
+  });
+} catch (err) { console.warn('grass wind skipped', err); }
+
+// floating aether motes that drift around the player
+const MOTE_N = isMobile ? 70 : 160, MOTE_R = 30;
+const moteData = [];
+const motePos = new Float32Array(MOTE_N * 3), moteGeo = new THREE.BufferGeometry();
+for (let i = 0; i < MOTE_N; i++) moteData.push({ x: START.x + rr(-MOTE_R, MOTE_R), z: START.z + rr(-MOTE_R, MOTE_R), h: rr(.4, 5), sp: rr(.2, .6), ph: rr(0, 6.28), vx: rr(-.25, .25), vz: rr(-.25, .25) });
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: glowTex(), color: 0xbff4ff, size: .5, transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending }));
+motes.frustumCulled = false; scene.add(motes);
+
+// butterflies
+const BUTTERFLIES = [];
+{
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#fff';
+  for (const sx of [-1, 1]) {
+    g.beginPath(); g.ellipse(32 + sx * 13, 24, 13, 18, sx * .5, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(32 + sx * 10, 44, 9, 12, -sx * .4, 0, 7); g.fill();
+  }
+  g.fillStyle = '#333'; g.fillRect(30, 14, 4, 38);
+  const bt = new THREE.CanvasTexture(c); bt.colorSpace = THREE.SRGBColorSpace;
+  const cols = [0xffb347, 0xff7ac8, 0x7fd8ff, 0xfff27a, 0xc79bff];
+  const n = isMobile ? 7 : 14;
+  for (let i = 0; i < n; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: bt, color: cols[i % cols.length], transparent: true, depthWrite: false }));
+    scene.add(sp);
+    BUTTERFLIES.push({ sp, x: START.x + rr(-20, 20), z: START.z + rr(-20, 20), a: rr(0, 6.28), t: rr(0, 6), fl: rr(0, 6), h: rr(.6, 1.8), s: rr(.32, .46) });
+  }
+}
+
+function updateAtmosphere(dt) {
+  windU.value += dt;
+  motes.visible = !inside;
+  for (const b of BUTTERFLIES) b.sp.visible = !inside;
+  if (inside) return;
+  const px = player.pos.x, pz = player.pos.z, t = windU.value;
+  for (let i = 0; i < MOTE_N; i++) {
+    const m = moteData[i];
+    m.x += m.vx * dt; m.z += m.vz * dt;
+    let d = m.x - px; if (d > MOTE_R) m.x -= MOTE_R * 2; else if (d < -MOTE_R) m.x += MOTE_R * 2;
+    d = m.z - pz; if (d > MOTE_R) m.z -= MOTE_R * 2; else if (d < -MOTE_R) m.z += MOTE_R * 2;
+    motePos[i * 3] = m.x; motePos[i * 3 + 1] = Math.max(0, groundAt(m.x, m.z)) + m.h + Math.sin(t * m.sp * 2 + m.ph) * .35; motePos[i * 3 + 2] = m.z;
+  }
+  moteGeo.attributes.position.needsUpdate = true;
+  for (const b of BUTTERFLIES) {
+    b.t -= dt; if (b.t <= 0) { b.a += rr(-1.4, 1.4); b.t = rr(.8, 2.5); }
+    b.x += Math.sin(b.a) * 1.1 * dt; b.z += Math.cos(b.a) * 1.1 * dt;
+    let d = b.x - px; if (d > 24) b.x -= 48; else if (d < -24) b.x += 48;
+    d = b.z - pz; if (d > 24) b.z -= 48; else if (d < -24) b.z += 48;
+    b.fl += dt * 14;
+    b.sp.position.set(b.x, Math.max(0, groundAt(b.x, b.z)) + b.h + Math.sin(b.fl * .25) * .2, b.z);
+    b.sp.scale.set(b.s * (.25 + .75 * Math.abs(Math.sin(b.fl))), b.s, 1);
+  }
+}
+
+/* =====================================================================
    LOOP
    ===================================================================== */
 let last = performance.now(), time = 0;
@@ -1652,7 +1732,7 @@ function tick(now) {
   if (started) updateCombat(dt);
   updatePlayer(dt);
   updateCamera(dt);
-  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
+  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } try { updateAtmosphere(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
 
   sky.position.copy(camera.position);
   sun.position.copy(player.pos).addScaledVector(sunDir, 80);
