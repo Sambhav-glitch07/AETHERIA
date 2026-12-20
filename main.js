@@ -18,9 +18,21 @@ const ENEMY_YAW_OFFSET = 0;                // set to Math.PI if the enemy walks 
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer:coarse)').matches;
-const Q = isMobile
-  ? { shadow: 1024, grass: 1300, flowers: 260, trees: 110, rocks: 45, pr: 1.5 }
-  : { shadow: 2048, grass: 3200, flowers: 600, trees: 170, rocks: 70, pr: 2 };
+/* ---------- graphics presets (menu: gear button at the top, or press G) ----------
+   'medium' = your original phone settings, 'high' = your original desktop settings. */
+const GFX_PRESETS = {
+  low:    { shadowOn: false, shadow: 512,  aa: false, pr: 1,   grass: 700,  flowers: 120,  trees: 70,  rocks: 25,  motes: 0,   fly: 0,  wind: false, fog: 320, tex: 512 },
+  medium: { shadowOn: true,  shadow: 1024, aa: false, pr: 1.5, grass: 1300, flowers: 260,  trees: 110, rocks: 45,  motes: 60,  fly: 6,  wind: true,  fog: 450, tex: 1024 },
+  high:   { shadowOn: true,  shadow: 2048, aa: true,  pr: 2,   grass: 3200, flowers: 600,  trees: 170, rocks: 70,  motes: 140, fly: 12, wind: true,  fog: 560, tex: 2048 },
+  ultra:  { shadowOn: true,  shadow: 4096, aa: true,  pr: 2.5, grass: 5500, flowers: 1000, trees: 230, rocks: 100, motes: 260, fly: 20, wind: true,  fog: 700, tex: 4096 }
+};
+let gfxSaved = {};
+try { gfxSaved = JSON.parse(localStorage.getItem('aetheria_gfx') || '{}') || {}; } catch (e) { gfxSaved = {}; }
+let gfxName = GFX_PRESETS[gfxSaved.preset] ? gfxSaved.preset : (isMobile ? 'medium' : 'high');
+const Q = Object.assign({}, GFX_PRESETS[gfxName]);
+const startQ = Object.assign({}, Q);   // what the world was built with
+for (const k of ['shadowOn', 'wind']) if (typeof gfxSaved[k] === 'boolean') Q[k] = gfxSaved[k];
+if (typeof gfxSaved.fx === 'boolean' && !gfxSaved.fx) { Q.motes = 0; Q.fly = 0; }
 
 /* ---------- small helpers ---------- */
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -37,7 +49,7 @@ function toast(msg, ms = 6000) {
 
 /* ---------- renderer / scene ---------- */
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: Q.aa, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -46,7 +58,7 @@ renderer.toneMappingExposure = 1.1;
 
 const scene = new THREE.Scene();
 const FOG_COLOR = 0xcfe4f4;
-scene.fog = new THREE.Fog(FOG_COLOR, 90, 560);
+scene.fog = new THREE.Fog(FOG_COLOR, 90, Q.fog);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
 
 function resize() {
@@ -63,7 +75,7 @@ const hemi = new THREE.HemisphereLight(0xdff0ff, 0x6d8a4a, 1.25);
 scene.add(hemi);
 const sunDir = new THREE.Vector3(0.55, 0.6, -0.55).normalize();
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.8);
-sun.castShadow = true;
+sun.castShadow = Q.shadowOn;
 sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 170 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
@@ -1297,7 +1309,7 @@ function shrinkTextures(root, maxSize) {
 function loadEnemyGlb() { new GLTFLoader().load(ENEMY_URL,
   (gltf) => {
     try {
-      const root = gltf.scene; shrinkTextures(root, isMobile ? 1024 : 2048); root.updateMatrixWorld(true);
+      const root = gltf.scene; shrinkTextures(root, Q.tex); root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       const fit = { s: ENEMY_HEIGHT / size.y, ctr, minY: box.min.y };
       for (const e of enemies) { try { applyEnemyGlb(e, gltf, fit); } catch (er) { console.warn('enemy swap failed', er); } }
@@ -1666,7 +1678,7 @@ try {   // grass sways in the wind
 } catch (err) { console.warn('grass wind skipped', err); }
 
 // floating aether motes that drift around the player
-const MOTE_N = isMobile ? 70 : 160, MOTE_R = 30;
+const MOTE_N = 260, MOTE_R = 30;   // max; the active number comes from the graphics setting
 const moteData = [];
 const motePos = new Float32Array(MOTE_N * 3), moteGeo = new THREE.BufferGeometry();
 for (let i = 0; i < MOTE_N; i++) moteData.push({ x: START.x + rr(-MOTE_R, MOTE_R), z: START.z + rr(-MOTE_R, MOTE_R), h: rr(.4, 5), sp: rr(.2, .6), ph: rr(0, 6.28), vx: rr(-.25, .25), vz: rr(-.25, .25) });
@@ -1686,7 +1698,7 @@ const BUTTERFLIES = [];
   g.fillStyle = '#333'; g.fillRect(30, 14, 4, 38);
   const bt = new THREE.CanvasTexture(c); bt.colorSpace = THREE.SRGBColorSpace;
   const cols = [0xffb347, 0xff7ac8, 0x7fd8ff, 0xfff27a, 0xc79bff];
-  const n = isMobile ? 7 : 14;
+  const n = 20;   // max; the active number comes from the graphics setting
   for (let i = 0; i < n; i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: bt, color: cols[i % cols.length], transparent: true, depthWrite: false }));
     scene.add(sp);
@@ -1694,13 +1706,15 @@ const BUTTERFLIES = [];
   }
 }
 
+let fxT = 0;
 function updateAtmosphere(dt) {
-  windU.value += dt;
-  motes.visible = !inside;
-  for (const b of BUTTERFLIES) b.sp.visible = !inside;
+  fxT += dt; if (Q.wind) windU.value += dt;
+  motes.visible = !inside && Q.motes > 0;
+  BUTTERFLIES.forEach((b, i) => { b.sp.visible = !inside && i < Q.fly; });
   if (inside) return;
-  const px = player.pos.x, pz = player.pos.z, t = windU.value;
-  for (let i = 0; i < MOTE_N; i++) {
+  const px = player.pos.x, pz = player.pos.z, t = fxT;
+  moteGeo.setDrawRange(0, Q.motes);
+  for (let i = 0; i < Q.motes; i++) {
     const m = moteData[i];
     m.x += m.vx * dt; m.z += m.vz * dt;
     let d = m.x - px; if (d > MOTE_R) m.x -= MOTE_R * 2; else if (d < -MOTE_R) m.x += MOTE_R * 2;
@@ -1708,7 +1722,8 @@ function updateAtmosphere(dt) {
     motePos[i * 3] = m.x; motePos[i * 3 + 1] = Math.max(0, groundAt(m.x, m.z)) + m.h + Math.sin(t * m.sp * 2 + m.ph) * .35; motePos[i * 3 + 2] = m.z;
   }
   moteGeo.attributes.position.needsUpdate = true;
-  for (const b of BUTTERFLIES) {
+  for (let bi = 0; bi < Q.fly; bi++) {
+    const b = BUTTERFLIES[bi];
     b.t -= dt; if (b.t <= 0) { b.a += rr(-1.4, 1.4); b.t = rr(.8, 2.5); }
     b.x += Math.sin(b.a) * 1.1 * dt; b.z += Math.cos(b.a) * 1.1 * dt;
     let d = b.x - px; if (d > 24) b.x -= 48; else if (d < -24) b.x += 48;
@@ -1718,6 +1733,78 @@ function updateAtmosphere(dt) {
     b.sp.scale.set(b.s * (.25 + .75 * Math.abs(Math.sin(b.fl))), b.s, 1);
   }
 }
+
+/* =====================================================================
+   GRAPHICS SETTINGS MENU
+   ===================================================================== */
+function applyGfxLive() {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr)); resize();
+  scene.fog.far = Q.fog;
+  sun.castShadow = Q.shadowOn;
+  if (sun.shadow.mapSize.x !== Q.shadow) {
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+}
+(function buildGfxMenu() {
+  const css = document.createElement('style');
+  css.textContent = `
+  #gfxBtn{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9998;width:40px;height:40px;border-radius:50%;border:2px solid #e3c677;background:rgba(10,16,26,.75);color:#f4ecd6;font:22px/36px Georgia,serif;text-align:center;cursor:pointer;touch-action:none;user-select:none}
+  #gfxBack{position:fixed;inset:0;z-index:9999;background:rgba(5,8,14,.72);display:none;align-items:center;justify-content:center;touch-action:none}
+  #gfxBack.open{display:flex}
+  #gfxBox{width:min(420px,92vw);max-height:90vh;overflow:auto;background:#101a28;border:2px solid #e3c677;border-radius:14px;padding:16px 18px;color:#f4ecd6;font-family:Georgia,serif}
+  #gfxBox h2{margin:0 0 10px;font-size:20px;letter-spacing:.08em;color:#e3c677}
+  #gfxBox .row{display:flex;gap:8px;margin:8px 0}
+  #gfxBox button{flex:1;padding:10px 4px;border-radius:9px;border:1.5px solid #5d6b80;background:#1b2738;color:#f4ecd6;font:600 14px Georgia,serif;cursor:pointer}
+  #gfxBox button.on{border-color:#e3c677;background:#3a3016;color:#ffe9a8}
+  #gfxBox label{display:flex;justify-content:space-between;align-items:center;margin:10px 0;font-size:15px}
+  #gfxBox input[type=checkbox]{width:22px;height:22px;accent-color:#e3c677}
+  #gfxBox small{display:block;margin-top:10px;color:#9fb0c4;font-size:12px;line-height:1.4}
+  #gfxBox .info{font-size:12.5px;color:#cbd6e3;margin:6px 0 2px}`;
+  document.head.appendChild(css);
+
+  const btn = document.createElement('div'); btn.id = 'gfxBtn'; btn.textContent = '⚙'; btn.title = 'Graphics'; document.body.appendChild(btn);
+  const back = document.createElement('div'); back.id = 'gfxBack';
+  back.innerHTML = `<div id="gfxBox">
+    <h2>GRAPHICS</h2>
+    <div class="row" id="gfxPresets">
+      <button data-p="low">Low</button><button data-p="medium">Medium</button><button data-p="high">High</button><button data-p="ultra">Ultra</button>
+    </div>
+    <div class="info" id="gfxInfo"></div>
+    <label>Shadows <input type="checkbox" id="gfxShadow"></label>
+    <label>Grass wind <input type="checkbox" id="gfxWind"></label>
+    <label>Aether motes &amp; butterflies <input type="checkbox" id="gfxFx"></label>
+    <div class="row"><button id="gfxClose">Close</button><button id="gfxRestart" style="display:none">Restart to apply density</button></div>
+    <small>Shadows, resolution, view distance, wind and particles change instantly. Grass, tree, rock and anti-aliasing quality are built when the game starts, so they apply after a restart (progress resets).</small>
+  </div>`;
+  document.body.appendChild(back);
+
+  const stop = (e) => { e.stopPropagation(); };
+  for (const el of [btn, back]) { el.addEventListener('pointerdown', stop); el.addEventListener('touchstart', stop, { passive: true }); }
+  const info = $('gfxInfo'), shadowCb = $('gfxShadow'), windCb = $('gfxWind'), fxCb = $('gfxFx'), restart = $('gfxRestart');
+  const desc = { low: 'Fastest. No shadows, short view distance, no particles.', medium: 'Balanced (good for most phones).', high: 'Full detail with soft shadows.', ultra: 'Maximum: sharp shadows, dense nature, most particles. Needs a strong device.' };
+  let needsRestart = false;
+  const save = () => { try { localStorage.setItem('aetheria_gfx', JSON.stringify({ preset: gfxName, shadowOn: Q.shadowOn, wind: Q.wind, fx: Q.motes > 0 || Q.fly > 0 })); } catch (e) {} };
+  const sync = () => {
+    back.querySelectorAll('#gfxPresets button').forEach(b => b.classList.toggle('on', b.dataset.p === gfxName));
+    info.textContent = desc[gfxName]; shadowCb.checked = Q.shadowOn; windCb.checked = Q.wind; fxCb.checked = Q.motes > 0 || Q.fly > 0;
+    restart.style.display = needsRestart ? '' : 'none';
+  };
+  back.querySelectorAll('#gfxPresets button').forEach(b => b.addEventListener('click', () => {
+    const p = b.dataset.p;
+    needsRestart = ['grass', 'flowers', 'trees', 'rocks', 'aa'].some(k => GFX_PRESETS[p][k] !== startQ[k]);
+    gfxName = p; Object.assign(Q, GFX_PRESETS[p]); applyGfxLive(); save(); sync();
+  }));
+  shadowCb.addEventListener('change', () => { Q.shadowOn = shadowCb.checked; applyGfxLive(); save(); });
+  windCb.addEventListener('change', () => { Q.wind = windCb.checked; save(); });
+  fxCb.addEventListener('change', () => { const P = GFX_PRESETS[gfxName]; if (fxCb.checked) { Q.motes = P.motes || 60; Q.fly = P.fly || 6; } else { Q.motes = 0; Q.fly = 0; } save(); });
+  restart.addEventListener('click', () => location.reload());
+  const open = () => { sync(); back.classList.add('open'); }, close = () => back.classList.remove('open');
+  btn.addEventListener('click', () => (back.classList.contains('open') ? close() : open()));
+  $('gfxClose').addEventListener('click', close);
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyG' && !e.repeat) (back.classList.contains('open') ? close() : open()); });
+})();
 
 /* =====================================================================
    LOOP
