@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
 /* =====================================================================
    AETHERIA: THE LOST REALMS  -  Step 1: Aurelis Ruins map
@@ -1154,28 +1153,6 @@ function updateWorld(dt) {
 /* =====================================================================
    COMBAT
    ===================================================================== */
-/* Combat HUD is created here so the supplied lightweight HTML does not need edits. */
-(function ensureCombatHud() {
-  const style = document.createElement('style');
-  style.textContent = `
-    #combatHud{position:fixed;left:calc(env(safe-area-inset-left,0px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 12px);z-index:12;pointer-events:none;width:190px;padding:9px 11px;background:rgba(8,14,23,.72);border:1px solid rgba(227,198,119,.55);border-radius:10px;font:11px system-ui;color:#fff;text-shadow:0 1px 2px #000}
-    #combatHud .ct{font:700 11px Cinzel,Georgia,serif;color:#e3c677;letter-spacing:.12em;margin-bottom:5px}
-    #combatHud .cl{display:flex;justify-content:space-between;margin:4px 0 2px;opacity:.9}
-    #combatHud .cb{height:7px;border-radius:8px;background:#101722;overflow:hidden;border:1px solid #ffffff30}
-    #hpFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#b63d45,#ed7770)} #mpFill{display:block;height:100%;width:100%;background:linear-gradient(90deg,#2877c9,#72dcff)}
-    #ebars{position:fixed;inset:0;z-index:11;pointer-events:none}.ebar{position:absolute;display:flex;align-items:center;gap:5px;width:74px;flex-direction:column}
-    .ebar .ico{width:7px;height:7px;border-radius:50%;border:1px solid #fff8}.ebar .track{width:68px;height:5px;background:#111a;border:1px solid #fff8;border-radius:5px;overflow:hidden}.ebar i{display:block;height:100%;width:100%;background:#d64b4b}
-    #dmgs{position:fixed;inset:0;z-index:18;pointer-events:none}.dmg{position:absolute;font:700 17px system-ui;text-shadow:0 2px 4px #000;white-space:nowrap}
-    #hurt{position:fixed;inset:0;z-index:17;pointer-events:none;opacity:0;background:radial-gradient(ellipse,transparent 48%,rgba(210,30,30,.45));transition:opacity .08s}
-    #hurt.on{opacity:1;animation:hurtPulse .32s ease-out forwards}@keyframes hurtPulse{to{opacity:0}}
-    @media(max-width:700px){#combatHud{width:145px;padding:7px 8px}}
-  `;
-  document.head.appendChild(style);
-  const hud=document.createElement('div'); hud.id='combatHud'; hud.innerHTML='<div class="ct">ADVENTURER</div><div class="cl"><span>HP</span><span id="hpValue">100 / 100</span></div><div class="cb"><i id="hpFill"></i></div><div class="cl"><span>MP</span><span id="mpValue">100 / 100</span></div><div class="cb"><i id="mpFill"></i></div>';
-  document.body.appendChild(hud);
-  for (const id of ['ebars','dmgs','hurt']) { if (!$(id)) { const el=document.createElement('div'); el.id=id; document.body.appendChild(el); } }
-})();
-
 const ENEMY_TYPES = {
   crystal: { name: 'Crystal Beast', hp: 60, dmg: 9, speed: 3.4, aggro: 13, scale: 1.0, color: '#4cc9ff', body: 0x3f4d63, dark: 0x2a3445, glow: 0x4cc9ff },
   stag:    { name: 'Moss Stag',     hp: 95, dmg: 12, speed: 3.0, aggro: 13, scale: 1.3, color: '#7dff6a', body: 0x6f7f46, dark: 0x4a5530, glow: 0x7dff6a },
@@ -1194,22 +1171,7 @@ const floats = [];
 const _sv = new THREE.Vector3();
 function toScreen(x, y, z) { _sv.set(x, y, z).project(camera); return { x: (_sv.x * .5 + .5) * window.innerWidth, y: (-_sv.y * .5 + .5) * window.innerHeight, vis: _sv.z > -1 && _sv.z < 1 }; }
 
-// ----- Enemy GLB: upload your model to /models/enemy.glb -----
-const ENEMY_MODEL_URL = 'models/enemy.glb';
-let enemyTemplate = null;
-let enemyAnimations = [];
-const enemyGLBLoader = new GLTFLoader();
-enemyGLBLoader.load(ENEMY_MODEL_URL, (gltf) => {
-  enemyTemplate = gltf.scene;
-  enemyAnimations = gltf.animations || [];
-  enemyTemplate.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  for (const e of enemies) installEnemyModel(e);
-  toast('Enemy model loaded: enemy.glb', 2500);
-}, undefined, (err) => {
-  console.warn('Enemy model not found at ' + ENEMY_MODEL_URL + '. Using fallback creatures until it is uploaded.', err);
-  toast('Add your enemy model at models/enemy.glb. Temporary creatures are active.', 5000);
-});
-
+// ----- placeholder monsters built from simple shapes (swap for GLB models later) -----
 function makeCreature(kind) {
   const T = ENEMY_TYPES[kind];
   const g = new THREE.Group(), model = new THREE.Group(); g.add(model);
@@ -1224,29 +1186,37 @@ function makeCreature(kind) {
   put(new THREE.BoxGeometry(.28, .2, .32), darkMat, 0, -.1, .48, 0, 0, 0, head);
   for (const sx of [-1, 1]) put(new THREE.BoxGeometry(.09, .09, .06), glowMat, sx * .16, .08, .42, 0, 0, 0, head);
   const legs = [];
-  for (const [x, z] of [[-.3, .55], [.3, .55], [-.3, -.55], [.3, -.55]]) { const lg = new THREE.Group(); lg.position.set(x * slim, .75, z); model.add(lg); put(new THREE.BoxGeometry(.17, .75, .17), darkMat, 0, -.37, 0, 0, 0, 0, lg); legs.push(lg); }
+  for (const [x, z] of [[-.3, .55], [.3, .55], [-.3, -.55], [.3, -.55]]) {
+    const lg = new THREE.Group(); lg.position.set(x * slim, .75, z); model.add(lg);
+    put(new THREE.BoxGeometry(.17, .75, .17), darkMat, 0, -.37, 0, 0, 0, 0, lg); legs.push(lg);
+  }
+  if (kind === 'crystal') {
+    const cg = new THREE.OctahedronGeometry(.2, 0).scale(1, 2.6, 1);
+    [[0, 1.55, .3, .2], [-.3, 1.45, -.1, -.4], [.3, 1.5, -.2, .35], [0, 1.5, -.6, -.15], [.15, 1.4, .7, .3]].forEach(([x, y, z, r]) => put(cg, glowMat, x, y, z, .2, 0, r));
+    put(new THREE.OctahedronGeometry(.18, 0).scale(1, 1.8, 1), glowMat, 0, .42, .1, 0, 0, 0, head);
+    put(new THREE.ConeGeometry(.12, .7, 5), darkMat, 0, .95, -1.05, -1.2, 0, 0);
+  } else if (kind === 'stag') {
+    const moss = new THREE.MeshLambertMaterial({ color: 0x5fae3a, flatShading: true });
+    put(new THREE.IcosahedronGeometry(.5, 0).scale(1, .45, 1.3), moss, 0, 1.45, -.1);
+    const antler = new THREE.CylinderGeometry(.035, .06, .9, 5), twig = new THREE.CylinderGeometry(.025, .04, .5, 4);
+    const wood = new THREE.MeshLambertMaterial({ color: 0xb59c6a, flatShading: true });
+    for (const sx of [-1, 1]) {
+      put(antler, wood, sx * .22, .55, -.05, 0, 0, -sx * .45, head);
+      put(twig, wood, sx * .45, .85, -.05, 0, 0, -sx * .9, head);
+      put(twig, wood, sx * .3, .95, .1, .5, 0, -sx * .3, head);
+    }
+    put(new THREE.OctahedronGeometry(.14, 0).scale(1, 1.8, 1), glowMat, 0, .38, .25, 0, 0, 0, head);
+  } else {
+    const flame = new THREE.MeshBasicMaterial({ color: 0xffd23a });
+    for (const [z, h] of [[.4, .5], [0, .6], [-.4, .5]]) put(new THREE.ConeGeometry(.12, h, 5), glowMat, 0, 1.3 + h / 2, z);
+    put(new THREE.ConeGeometry(.28, 1.2, 6), bodyMat, 0, 1.0, -1.05, -1.1, 0, 0);
+    put(new THREE.ConeGeometry(.2, .6, 5), flame, 0, 1.45, -1.6, -1.1, 0, 0);
+    for (const sx of [-1, 1]) put(new THREE.ConeGeometry(.11, .4, 4), bodyMat, sx * .17, .38, -.05, 0, 0, 0, head);
+  }
   g.scale.setScalar(T.scale);
-  const out = { group:g, model, legs, head, flash:[bodyMat,darkMat], height:1.9*T.scale, mixer:null };
-  if (enemyTemplate) installEnemyModel(out);
-  return out;
+  return { group: g, model, legs, head, flash: [bodyMat, darkMat], height: 1.9 * T.scale };
 }
-function installEnemyModel(e) {
-  if (!enemyTemplate || !e || !e.group) return;
-  const root = cloneSkeleton(enemyTemplate);
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root);
-  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  const desiredHeight = 1.9;
-  const scale = desiredHeight / Math.max(.001, size.y);
-  const wrap = new THREE.Group(); wrap.add(root); wrap.scale.setScalar(scale);
-  wrap.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-  e.group.remove(e.model); e.model = new THREE.Group(); e.model.add(wrap); e.group.add(e.model);
-  e.legs = []; e.head = null; e.flash = [];
-  if (enemyAnimations.length) { e.mixer = new THREE.AnimationMixer(root); const action=e.mixer.clipAction(enemyAnimations[0]); action.play(); e.enemyAction=action; }
-  e.height = desiredHeight * (e.T?.scale || 1);
-}
-
-function tint(e, hex, amt) { for (const m of (e.flash || [])) { if (m.emissive) { m.emissive.setHex(hex); m.emissiveIntensity = amt; } } if (e.model && e.model.userData.originalMaterials && amt > 0) e.model.traverse(o => { if (o.isMesh && o.material && o.material.emissive) { o.material.emissive.setHex(hex); o.material.emissiveIntensity = amt; } }); }
+function tint(e, hex, amt) { for (const m of e.flash) { m.emissive.setHex(hex); m.emissiveIntensity = amt; } }
 
 function spawnEnemy(kind, x, z) {
   const T = ENEMY_TYPES[kind], m = makeCreature(kind);
@@ -1488,8 +1458,7 @@ function updateEnemies(dt) {
     // procedural animation
     e.phase += dt * (e.moving * 2.2 + 1.2);
     const swing = Math.min(1, e.moving * .35) * .8;
-    if (e.mixer) e.mixer.update(dt);
-    e.legs?.forEach((lg, i) => { lg.rotation.x = Math.sin(e.phase + (i === 1 || i === 2 ? Math.PI : 0)) * swing; });
+    e.legs.forEach((lg, i) => { lg.rotation.x = Math.sin(e.phase + (i === 1 || i === 2 ? Math.PI : 0)) * swing; });
     e.model.position.y = Math.abs(Math.sin(e.phase)) * .06 * Math.min(1, e.moving * .3);
     let rx = 0;
     if (e.state === 'windup') rx = -.4 * clamp(1 - e.st / .55, 0, 1);
@@ -1507,8 +1476,8 @@ let lastHp = -1, lastMp = -1;
 function updateCombatUI() {
   const c = combat;
   const hp = Math.round(c.hp / c.maxHp * 100), mp = Math.round(c.mp / c.maxMp * 100);
-  if (hp !== lastHp) { lastHp = hp; $('hpFill').style.width = hp + '%'; $('hpValue').textContent = Math.round(c.hp) + ' / ' + c.maxHp; }
-  if (mp !== lastMp) { lastMp = mp; $('mpFill').style.width = mp + '%'; $('mpValue').textContent = Math.round(c.mp) + ' / ' + c.maxMp; }
+  if (hp !== lastHp) { lastHp = hp; $('hpFill').style.width = hp + '%'; }
+  if (mp !== lastMp) { lastMp = mp; $('mpFill').style.width = mp + '%'; }
   $('bSkl').style.setProperty('--cd', clamp(c.skillCd / 6, 0, 1));
   $('bDge').style.setProperty('--cd', clamp(c.dodgeCd / 1.1, 0, 1));
   for (const e of enemies) {
