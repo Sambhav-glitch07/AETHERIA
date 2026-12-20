@@ -25,10 +25,10 @@ const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchM
 /* ---------- graphics presets (menu: gear button at the top, or press G) ----------
    'medium' = your original phone settings, 'high' = your original desktop settings. */
 const GFX_PRESETS = {
-  low:    { shadowOn: false, shadow: 512,  aa: false, pr: 1,   kit: false, kitD: 0, grassD: .45, grassDist: 15, flowers: 120,  trees: 70,  rocks: 25,  motes: 0,   fly: 0,  wind: false, fog: 320, tex: 512 },
-  medium: { shadowOn: true,  shadow: 1024, aa: false, pr: 1.5, kit: false, kitD: 0, grassD: 1.0, grassDist: 22, flowers: 260,  trees: 110, rocks: 45,  motes: 60,  fly: 6,  wind: true,  fog: 450, tex: 1024 },
-  high:   { shadowOn: true,  shadow: 2048, aa: true,  pr: 2,   kit: false, kitD: 0, grassD: 1.8, grassDist: 32, flowers: 600,  trees: 170, rocks: 70,  motes: 140, fly: 12, wind: true,  fog: 560, tex: 2048 },
-  ultra:  { shadowOn: true,  shadow: 4096, aa: true,  pr: 2.5, kit: true,  kitD: 2.4, grassD: 2.8, grassDist: 34, flowers: 1000, trees: 230, rocks: 100, motes: 260, fly: 20, wind: true,  fog: 700, tex: 4096 }
+  low:    { terrainSeg: 100, hillTrees: 70,  hillRocks: 14,  shadowOn: false, shadow: 512,  aa: false, pr: 1,   kit: false, kitD: 0, grassD: .45, grassDist: 15, flowers: 120,  trees: 70,  rocks: 25,  motes: 0,   fly: 0,  wind: false, fog: 320, tex: 512 },
+  medium: { terrainSeg: 140, hillTrees: 180, hillRocks: 36,  shadowOn: true,  shadow: 1024, aa: false, pr: 1.5, kit: false, kitD: 0, grassD: 1.0, grassDist: 22, flowers: 260,  trees: 110, rocks: 45,  motes: 60,  fly: 6,  wind: true,  fog: 450, tex: 1024 },
+  high:   { terrainSeg: 190, hillTrees: 380, hillRocks: 80,  shadowOn: true,  shadow: 2048, aa: true,  pr: 2,   kit: false, kitD: 0, grassD: 1.8, grassDist: 32, flowers: 600,  trees: 170, rocks: 70,  motes: 140, fly: 12, wind: true,  fog: 560, tex: 2048 },
+  ultra:  { terrainSeg: 240, hillTrees: 700, hillRocks: 150, shadowOn: true,  shadow: 4096, aa: true,  pr: 2.5, kit: true,  kitD: 2.4, grassD: 2.8, grassDist: 34, flowers: 1000, trees: 230, rocks: 100, motes: 260, fly: 20, wind: true,  fog: 700, tex: 4096 }
 };
 let gfxSaved = {};
 try { gfxSaved = JSON.parse(localStorage.getItem('aetheria_gfx') || '{}') || {}; } catch (e) { gfxSaved = {}; }
@@ -58,11 +58,11 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.04;
 
 const scene = new THREE.Scene();
 const FOG_COLOR = 0xcfe4f4;
-scene.fog = new THREE.Fog(FOG_COLOR, 90, Q.fog);
+scene.fog = new THREE.Fog(FOG_COLOR, 60, Q.fog);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 2200);
 
 function resize() {
@@ -75,10 +75,10 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 resize();
 
 /* ---------- light ---------- */
-const hemi = new THREE.HemisphereLight(0xdff0ff, 0x6d8a4a, 1.25);
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x586f3c, .95);   // less ambient fill = more form and contrast
 scene.add(hemi);
 const sunDir = new THREE.Vector3(0.55, 0.6, -0.55).normalize();
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.8);
+const sun = new THREE.DirectionalLight(0xffe8c2, 3.4);   // warm, stronger key light
 sun.castShadow = Q.shadowOn;
 sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 170 });
@@ -151,18 +151,31 @@ const cobbleTex = canvasTex(256, 256, (g, w, h) => {
   }
 }, true);
 const stoneTex = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#6b685f'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#4a4740'; g.fillRect(0, 0, w, h);              // dark mortar
   const rows = 6, rh = h / rows;
   for (let r = 0; r < rows; r++) {
     let x = -(r % 2) * 30;
     while (x < w) {
-      const bw = rr(48, 80), sh = rr(168, 208) | 0;
-      g.fillStyle = `rgb(${sh},${(sh - 4) | 0},${(sh - 16) | 0})`;
-      g.fillRect(x + 2, r * rh + 2, bw - 4, rh - 4);
+      const bw = rr(48, 80), sh = rr(150, 205) | 0, gr = g.createLinearGradient(0, r * rh, 0, (r + 1) * rh);
+      gr.addColorStop(0, `rgb(${sh + 14},${sh + 10},${sh - 6})`); gr.addColorStop(1, `rgb(${sh - 28},${sh - 30},${sh - 42})`);
+      g.fillStyle = gr; g.fillRect(x + 2, r * rh + 2, bw - 4, rh - 4);
+      for (let k = 0; k < 26; k++) {                              // grain
+        const v = rr(-30, 30); g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${Math.abs(v) / 170})`;
+        g.fillRect(x + rr(2, bw - 5), r * rh + rr(2, rh - 5), rr(1, 4), rr(1, 3));
+      }
+      if (rand() < .3) {                                          // hairline crack
+        g.strokeStyle = 'rgba(30,28,24,.5)'; g.lineWidth = 1; g.beginPath();
+        let cx = x + rr(6, bw - 6), cy = r * rh + 3; g.moveTo(cx, cy);
+        for (let k = 0; k < 4; k++) { cx += rr(-5, 5); cy += rh / 4.5; g.lineTo(cx, cy); }
+        g.stroke();
+      }
       x += bw;
     }
   }
-  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(60,80,40,${rr(.04, .16)})`; g.fillRect(rr(0, w), rr(0, h), rr(4, 18), rr(2, 8)); }
+  for (let i = 0; i < 140; i++) {                                 // moss creeping up from the bottom of each course
+    g.fillStyle = `rgba(${(60 + rr(0, 30)) | 0},${(95 + rr(0, 40)) | 0},${(40 + rr(0, 20)) | 0},${rr(.12, .36)})`;
+    const r = (rand() * rows) | 0; g.fillRect(rr(0, w), (r + 1) * rh - rr(2, 12), rr(5, 22), rr(3, 12));
+  }
 }, true);
 cobbleTex.repeat.set(1, 1);
 stoneTex.repeat.set(1, 1);
@@ -202,6 +215,11 @@ function distToPath(x, z) {
   return Math.sqrt(segMin2(pathPts2, x, z, segMin2(pathPts, x, z, 1e9)));
 }
 
+function mountainField(x, z) {   // low-frequency ridges for the far mountain ranges
+  const a = Math.sin(x * .011 + 1.7) * Math.sin(z * .013 - .4) * .5 + .5, b = Math.sin(x * .027 + z * .019) * .5 + .5;
+  const c = Math.sin(x * .061 - z * .047 + 2) * .5 + .5, d = Math.sin(x * .13 + z * .11 + 4) * .5 + .5;
+  return Math.pow(a * .5 + b * .3 + c * .15 + d * .05, 1.3);
+}
 function terrainH(x, z, dp = distToPath(x, z)) {
   const dO = Math.max(0, Math.hypot(x - OBS.x, z - OBS.z) - 8.5);
   const dS = Math.max(0, Math.hypot(x - START.x, z - START.z) - 7);
@@ -211,6 +229,7 @@ function terrainH(x, z, dp = distToPath(x, z)) {
   const north = smooth(-40, -75, z);
   h += smooth(78, 108, r) * (1 - north) * 13;              // valley walls east / west / south
   h -= smooth(70, 100, r) * north * 9;                     // north shore sinks into the water
+  h += smooth(115, 430, r) * mountainField(x, z) * 100 * (1 - north * .55);   // mountain ranges beyond the valley
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   h -= 7 * Math.exp(-(dl * dl) / (2 * LAKE.s * LAKE.s));   // lake
   const mc = smooth(24, 40, Math.hypot(x - CASTLE.x, z - CASTLE.z));
@@ -230,31 +249,157 @@ function pathFrame(t) {
 }
 
 /* ---------- terrain mesh ---------- */
+let terrainRef = null;   // kept so props can bake soft contact shadows into the ground colour
+const aoPts = [];        // {x, z, r, k}: things that should darken the ground around them
+const detailTex = canvasTex(256, 256, (g, w, h) => {   // fine grain multiplied over the ground so it isn't one flat colour
+  g.fillStyle = '#ececec'; g.fillRect(0, 0, w, h);
+  const wrapDraw = (fn) => { for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) fn(ox, oy); };
+  for (let i = 0; i < 70; i++) { const x = rr(0, w), y = rr(0, h), r = rr(10, 30); g.fillStyle = `rgba(${rr(0, 1) > .5 ? '255,255,255' : '120,140,110'},${rr(.05, .13)})`; wrapDraw((ox, oy) => { g.beginPath(); g.arc(x + ox, y + oy, r, 0, 7); g.fill(); }); }
+  for (let i = 0; i < 1100; i++) { const v = (196 + rr(0, 59)) | 0, sz = rr(1.5, 6); g.fillStyle = `rgba(${v},${v},${v},.5)`; g.fillRect(rr(0, w), rr(0, h), sz, sz * rr(.5, 1.6)); }
+}, true);
+detailTex.repeat.set(WORLD / 5, WORLD / 5);
+
+const TC = {
+  meadowA: new THREE.Color(0x5b9632), meadowB: new THREE.Color(0x8cbe42), dry: new THREE.Color(0xb1ad4c), forest: new THREE.Color(0x3d6b2b),
+  dirt: new THREE.Color(0x8d7b52), sand: new THREE.Color(0xd9c98f), rock: new THREE.Color(0x85867f), rockWarm: new THREE.Color(0x8f8068),
+  snow: new THREE.Color(0xf2f6fa), haze: new THREE.Color(FOG_COLOR)
+};
+function terrainColor(x, z, h, slope, dp, out) {
+  const n1 = Math.sin(x * .5) * Math.sin(z * .43) * .5 + .5, n2 = Math.sin(x * .13 + 1.3) * Math.sin(z * .17 + .4) * .5 + .5, n3 = Math.sin(x * .031) * Math.sin(z * .037 + 2) * .5 + .5;
+  const r = Math.hypot(x, z);
+  out.copy(TC.meadowA).lerp(TC.meadowB, clamp(n1 * .35 + n2 * .5 + h * .02, 0, 1));
+  out.lerp(TC.dry, smooth(.62, .9, n3) * .55);                          // sun-bleached dry patches
+  out.lerp(TC.forest, smooth(4, 13, h) * smooth(60, 100, r) * (.55 + .3 * n2));   // valley walls: darker forest floor
+  if (h < -0.2) out.lerp(TC.sand, smooth(-0.2, -1.4, h));
+  if (dp < 7) out.lerp(TC.dirt, smooth(7, 3.5, dp) * .35);
+  out.lerp(n2 > .5 ? TC.rock : TC.rockWarm, Math.max(smooth(.28, .55, slope), smooth(16, 44, h)) * .95);   // steep or high = bare rock
+  if (h > 62) out.lerp(TC.snow, smooth(62, 90, h) * (.6 + .4 * n1));
+  const hz = smooth(150, 800, r) * .55; if (hz > 0) out.lerp(TC.haze, hz);   // aerial perspective on far mountains
+  return out;
+}
 {
-  const geo = new THREE.PlaneGeometry(WORLD, WORLD, 120, 120);
+  const SEG = Q.terrainSeg || 120, cell = WORLD / SEG;
+  const geo = new THREE.PlaneGeometry(WORLD, WORLD, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const cA = new THREE.Color(0x6fae3c), cB = new THREE.Color(0x9ccc4a), cDirt = new THREE.Color(0x8d7b52),
-        cSand = new THREE.Color(0xd9c98f), cRock = new THREE.Color(0x8b8f8a), tmp = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
+  const pos = geo.attributes.position, N = pos.count, dps = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), dp = distToPath(x, z);
+    dps[i] = dp; pos.setY(i, terrainH(x, z, dp));
+  }
+  geo.computeVertexNormals();
+  const nor = geo.attributes.normal, colors = new Float32Array(N * 3), tmp = new THREE.Color(), grid = new Int32Array((SEG + 1) * (SEG + 1)).fill(-1);
+  for (let i = 0; i < N; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    const dp = distToPath(x, z);
-    const h = terrainH(x, z, dp);
-    pos.setY(i, h);
-    const n = Math.sin(x * .5) * Math.sin(z * .43) * .5 + .5;
-    tmp.copy(cA).lerp(cB, clamp(n * .6 + h * .05, 0, 1));
-    if (h < -0.2) tmp.lerp(cSand, smooth(-0.2, -1.4, h));
-    if (h > 8) tmp.lerp(cRock, smooth(8, 13, h));
-    if (dp < 7) tmp.lerp(cDirt, smooth(7, 3.5, dp) * .35);
+    terrainColor(x, z, pos.getY(i), 1 - nor.getY(i), dps[i], tmp);
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
+    const col = Math.round((x + HALF) / cell), row = Math.round((z + HALF) / cell);
+    if (col >= 0 && col <= SEG && row >= 0 && row <= SEG) grid[row * (SEG + 1) + col] = i;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, map: detailTex }));
   terrain.receiveShadow = true;
   scene.add(terrain);
+  terrainRef = { geo, grid, SEG, cell };
 }
+// soft contact shadows ("ambient occlusion") painted into the ground colour around props
+function bakeTerrainAO(list) {
+  if (!terrainRef) return;
+  const { geo, grid, SEG, cell } = terrainRef, pos = geo.attributes.position, col = geo.attributes.color, arr = col.array;
+  for (const a of list) {
+    const c0 = Math.floor((a.x - a.r + HALF) / cell), c1 = Math.ceil((a.x + a.r + HALF) / cell), r0 = Math.floor((a.z - a.r + HALF) / cell), r1 = Math.ceil((a.z + a.r + HALF) / cell);
+    for (let row = Math.max(0, r0); row <= Math.min(SEG, r1); row++) for (let cc = Math.max(0, c0); cc <= Math.min(SEG, c1); cc++) {
+      const v = grid[row * (SEG + 1) + cc]; if (v < 0) continue;
+      const d = Math.hypot(pos.getX(v) - a.x, pos.getZ(v) - a.z); if (d >= a.r) continue;
+      const f = a.k * (1 - smooth(0, a.r, d)), m = 1 - f;
+      arr[v * 3] *= m; arr[v * 3 + 1] *= m; arr[v * 3 + 2] *= m * .96;
+    }
+  }
+  col.needsUpdate = true;
+}
+// soft dark blob under big objects (castle, observatory)
+const _shadowTex = canvasTex(128, 128, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(.55, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+function contactShadow(x, y, z, rx, rz, opacity, yaw) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: _shadowTex, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  m.position.set(x, y, z); m.scale.set(rx, 1, rz); m.rotation.y = yaw || 0; m.renderOrder = 1; scene.add(m); return m;
+}
+
+/* ---------- far lands: mountain ranges beyond the valley (so the world doesn't just end) ---------- */
+try {
+  const SIZE = 2400, SEGS = 120, geo = new THREE.PlaneGeometry(SIZE, SIZE, SEGS, SEGS).rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, N = pos.count;
+  for (let i = 0; i < N; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), m = Math.max(Math.abs(x), Math.abs(z));
+    pos.setY(i, terrainH(x, z, 99) - .7 * (1 - smooth(100, 126, m)));   // sits just under the detailed terrain where they overlap
+  }
+  geo.computeVertexNormals();
+  const nor = geo.attributes.normal, colors = new Float32Array(N * 3), tmp = new THREE.Color();
+  for (let i = 0; i < N; i++) { terrainColor(pos.getX(i), pos.getZ(i), pos.getY(i), 1 - nor.getY(i), 99, tmp); colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const idx = geo.index.array, keep = [];
+  for (let t = 0; t < idx.length; t += 3) {   // cut a hole where the detailed terrain is
+    let inside = true;
+    for (let k = 0; k < 3; k++) { const v = idx[t + k]; if (Math.max(Math.abs(pos.getX(v)), Math.abs(pos.getZ(v))) > 100.5) { inside = false; break; } }
+    if (!inside) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  geo.setIndex(keep);
+  scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+} catch (e) { console.warn('far lands skipped', e); }
+
+/* ---------- forested valley walls + rock outcrops ---------- */
+try {
+  const hd = new THREE.Object3D();   // (own helper: the shared `dummy` is declared further down the file)
+  const merge = (parts) => {
+    const P = [], Nn = [], C = [], I = []; let off = 0;
+    for (const [g, col] of parts) {
+      const p = g.attributes.position, n = g.attributes.normal, ix = g.index;
+      for (let i = 0; i < p.count; i++) { P.push(p.getX(i), p.getY(i), p.getZ(i)); Nn.push(n.getX(i), n.getY(i), n.getZ(i)); C.push(col.r, col.g, col.b); }
+      for (let i = 0; i < ix.count; i++) I.push(ix.getX(i) + off);
+      off += p.count;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    g.setIndex(I); return g;
+  };
+  const slopeAt = (x, z, h) => Math.hypot(terrainH(x + 2, z) - h, terrainH(x, z + 2) - h) / 2;
+  // pines
+  const pineG = merge([
+    [new THREE.ConeGeometry(1.25, 2.6, 7).translate(0, 2.1, 0), new THREE.Color(0x1f4420)],
+    [new THREE.ConeGeometry(.95, 2.3, 7).translate(0, 3.5, 0), new THREE.Color(0x2a5629)],
+    [new THREE.ConeGeometry(.62, 1.9, 7).translate(0, 4.7, 0), new THREE.Color(0x376a30)],
+    [new THREE.CylinderGeometry(.13, .2, 1.4, 5).translate(0, .7, 0), new THREE.Color(0x4a3a2a)]
+  ]);
+  const nT = Q.hillTrees || 0, pines = new THREE.InstancedMesh(pineG, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), nT);
+  let nPine = 0;
+  for (let tries = 0; nPine < nT && tries < nT * 40; tries++) {
+    const x = rr(-175, 175), z = rr(-175, 175), r = Math.hypot(x, z);
+    if (r < 74 || r > 170) continue;
+    const h = terrainH(x, z); if (h < 2.5 || h > 40 || slopeAt(x, z, h) > .95) continue;
+    const sc = rr(1.7, 2.8) * (r > 120 ? 1.35 : 1);
+    hd.position.set(x, h - .15, z); hd.rotation.set(0, rr(0, 6.28), 0); hd.scale.set(sc * rr(.85, 1.1), sc * rr(.9, 1.25), sc * rr(.85, 1.1)); hd.updateMatrix();
+    pines.setMatrixAt(nPine, hd.matrix); const t = rr(.82, 1.12); pines.setColorAt(nPine, new THREE.Color(t, t, t)); nPine++;
+  }
+  pines.count = nPine; pines.frustumCulled = false; scene.add(pines);
+  // rock outcrops
+  const rockG = new THREE.IcosahedronGeometry(1, 1), rp = rockG.attributes.position;
+  for (let i = 0; i < rp.count; i++) { const k = 1 + (Math.sin(rp.getX(i) * 5.3 + rp.getY(i) * 3.1) * Math.cos(rp.getZ(i) * 4.7) * .22); rp.setXYZ(i, rp.getX(i) * k, rp.getY(i) * k, rp.getZ(i) * k); }
+  rockG.computeVertexNormals();
+  const nR = Q.hillRocks || 0, outcrops = new THREE.InstancedMesh(rockG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), nR);
+  let nRock = 0; const rc = new THREE.Color();
+  for (let tries = 0; nRock < nR && tries < nR * 60; tries++) {
+    const x = rr(-150, 150), z = rr(-150, 150), r = Math.hypot(x, z);
+    if (r < 72 || r > 140) continue;
+    const h = terrainH(x, z), sl = slopeAt(x, z, h); if (h < 1 || h > 40 || (sl < .25 && rand() > .15)) continue;
+    const sx = rr(2.5, 6.5), sy = sx * rr(.55, .9);
+    hd.position.set(x, h + sy * .1, z); hd.rotation.set(rr(-.3, .3), rr(0, 6.28), rr(-.3, .3)); hd.scale.set(sx, sy, sx * rr(.7, 1.2)); hd.updateMatrix();
+    outcrops.setMatrixAt(nRock, hd.matrix); outcrops.setColorAt(nRock, rc.setHSL(rr(.08, .13), rr(.03, .12), rr(.36, .5))); nRock++;
+  }
+  outcrops.count = nRock; outcrops.frustumCulled = false; scene.add(outcrops);
+} catch (e) { console.warn('hill nature skipped', e); }
 
 /* ---------- water ---------- */
 {
@@ -337,7 +482,7 @@ let treeSet = null;   // kept so the Ultra nature pack can swap nearby trees for
     trunk.setMatrixAt(i, dummy.matrix); can1.setMatrixAt(i, dummy.matrix); can2.setMatrixAt(i, dummy.matrix);
     c.setHSL(rr(.25, .33), rr(.45, .6), rr(.3, .42));
     can1.setColorAt(i, c); can2.setColorAt(i, c);
-    colliders.push({ x: p.x, z: p.z, r: .35 * s });
+    colliders.push({ x: p.x, z: p.z, r: .35 * s }); aoPts.push({ x: p.x, z: p.z, r: 3.4 * s, k: .38 });
   });
   for (const m of [trunk, can1, can2]) { m.castShadow = true; m.receiveShadow = false; scene.add(m); }
   treeSet = { pts, scales: treeScales, meshes: [trunk, can1, can2] };
@@ -606,13 +751,20 @@ setTimeout(() => Nature.sync(), 0);   // after the whole script has initialised;
   const c = new THREE.Color();   // (grass itself now lives in GrassField above)
 
   const fp = scatter(Q.flowers, { minP: 3, maxP: 34, maxR: 90, minH: -0.1, maxH: 6, obsR: 8 });
-  const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.11, 0).translate(0, .66, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), fp.length);
-  const palette = [0xffffff, 0xffffff, 0xffffff, 0xf7e26b, 0xf5a3c7];
+  const stems = new THREE.InstancedMesh(new THREE.CylinderGeometry(.005, .008, 1, 4).translate(0, .5, 0), new THREE.MeshLambertMaterial({ color: 0x3f7a2a }), fp.length);
+  const heads = new THREE.InstancedMesh(new THREE.SphereGeometry(.05, 8, 4).scale(1, .2, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), fp.length);
+  const eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(.022, 6, 4), new THREE.MeshLambertMaterial({ color: 0xffffff }), fp.length);
+  const palette = [[0xffffff, 0xf2c230], [0xffffff, 0xf2c230], [0xffffff, 0xf2c230], [0xf7e26b, 0xc98a1c], [0xf5a3c7, 0xf2d24a], [0xb9a2f0, 0xf6e27a]];
   fp.forEach((p, i) => {
-    dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(rr(.8, 1.4)); dummy.updateMatrix();
-    flowers.setMatrixAt(i, dummy.matrix); flowers.setColorAt(i, c.set(palette[(rand() * palette.length) | 0]));
+    const hgt = rr(.42, .72), sc = rr(.85, 1.35), tilt = rr(-.2, .2), ry = rr(0, 6.28);
+    dummy.position.set(p.x, p.y - .02, p.z); dummy.rotation.set(0, ry, tilt); dummy.scale.set(1, hgt, 1); dummy.updateMatrix(); stems.setMatrixAt(i, dummy.matrix);
+    const tx = p.x - Math.sin(tilt) * hgt * Math.cos(ry), ty = p.y - .02 + Math.cos(tilt) * hgt, tz = p.z + Math.sin(tilt) * hgt * Math.sin(ry);
+    dummy.position.set(tx, ty, tz); dummy.scale.setScalar(sc); dummy.updateMatrix(); heads.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(tx, ty + .012 * sc, tz); dummy.updateMatrix(); eyes.setMatrixAt(i, dummy.matrix);
+    const pal = palette[(rand() * palette.length) | 0];
+    heads.setColorAt(i, c.set(pal[0])); eyes.setColorAt(i, c.set(pal[1]));
   });
-  scene.add(flowers);
+  scene.add(stems, heads, eyes);
 
   const rp = scatter(Q.rocks, { minP: 4, maxR: 90, maxH: 8 });
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8c8f88, flatShading: true }), rp.length);
@@ -620,7 +772,7 @@ setTimeout(() => Nature.sync(), 0);   // after the whole script has initialised;
     const sx = rr(.5, 1.7), sy = rr(.4, 1.1), sz = rr(.5, 1.7);
     dummy.position.set(p.x, p.y + sy * .3, p.z); dummy.rotation.set(rr(0, 3), rr(0, 6), rr(0, 3)); dummy.scale.set(sx, sy, sz); dummy.updateMatrix();
     rocks.setMatrixAt(i, dummy.matrix);
-    colliders.push({ x: p.x, z: p.z, r: .7 * Math.max(sx, sz) });
+    colliders.push({ x: p.x, z: p.z, r: .7 * Math.max(sx, sz) }); aoPts.push({ x: p.x, z: p.z, r: 1.7 * Math.max(sx, sz) + .8, k: .42 });
   });
   rocks.castShadow = true; rocks.receiveShadow = true; scene.add(rocks);
 }
@@ -650,7 +802,7 @@ function pillar(x, z, h, broken = false, y0) {
     }
   }
   shadowAll(g); scene.add(g);
-  colliders.push({ x, z, r: .6 });
+  colliders.push({ x, z, r: .6 }); aoPts.push({ x, z, r: 2.3, k: .4 });
   for (let k = 0; k < 3; k++) ivyBlobs.push({ x: x + rr(-.5, .5), y: y + rr(.4, h * .7), z: z + rr(-.5, .5), s: rr(.3, .6) });
 }
 
@@ -691,7 +843,9 @@ for (let i = 0; i < 16; i++) {
   const sx = Math.sin(f.ang), sz = Math.cos(f.ang);
   for (let k = -len / 2; k <= len / 2; k += 1.1) colliders.push({ x: cx + sx * k, z: cz + sz * k, r: .55 });
   ivyBlobs.push({ x: cx, y: terrainH(cx, cz) + h, z: cz, s: rr(.4, .7) });
+  aoPts.push({ x: cx, z: cz, r: len / 2 + 1.4, k: .34 });
 }
+try { bakeTerrainAO(aoPts); contactShadow(OBS.x, .16, OBS.z, 10.5, 10.5, .38); } catch (e) { console.warn('ground shading skipped', e); }
 
 function makeBannerTex() {
   return canvasTex(256, 512, (g, w, h) => {
@@ -1151,6 +1305,7 @@ new GLTFLoader().load(CASTLE_URL,
       const pivot = new THREE.Group(); pivot.rotation.y = CASTLE_YAW; pivot.add(wrap);
       const holder = new THREE.Group(); holder.position.set(CASTLE.x, terrainH(CASTLE.x, CASTLE.z) - .05, CASTLE.z); holder.add(pivot);
       scene.add(holder);
+      try { contactShadow(CASTLE.x, terrainH(CASTLE.x, CASTLE.z) + .07, CASTLE.z, size.x * s * .66, size.z * s * .66, .5, CASTLE_YAW); } catch (e) { /* cosmetic */ }
       // the castle is solid for now: ring of blockers around its footprint
       const hx = size.x * s / 2 * .82, hz = size.z * s / 2 * .82, c = Math.cos(CASTLE_YAW), sn = Math.sin(CASTLE_YAW);
       const addC = (lx, lz) => colliders.push({ x: CASTLE.x + lx * c + lz * sn, z: CASTLE.z - lx * sn + lz * c, r: 1.7 });
@@ -2050,8 +2205,8 @@ let lastHp = -1, lastMp = -1;
 function updateCombatUI() {
   const c = combat;
   const hp = Math.round(c.hp / c.maxHp * 100), mp = Math.round(c.mp / c.maxMp * 100);
-  if (hp !== lastHp) { lastHp = hp; $('hpFill').style.width = hp + '%'; }
-  if (mp !== lastMp) { lastMp = mp; $('mpFill').style.width = mp + '%'; }
+  if (hp !== lastHp) { lastHp = hp; $('hpFill').style.width = hp + '%'; $('hpFill').classList.toggle('low', hp < 30); const t = $('hpTxt'); if (t) t.textContent = Math.ceil(c.hp) + ' / ' + c.maxHp; }
+  if (mp !== lastMp) { lastMp = mp; $('mpFill').style.width = mp + '%'; const t = $('mpTxt'); if (t) t.textContent = Math.ceil(c.mp) + ' / ' + c.maxMp; }
   $('bSkl').style.setProperty('--cd', clamp(c.skillCd / 6, 0, 1));
   $('bDge').style.setProperty('--cd', clamp(c.dodgeCd / 1.1, 0, 1));
   for (const e of enemies) {
@@ -2288,7 +2443,7 @@ function applyGfxLive() {
     <label>Grass wind <input type="checkbox" id="gfxWind"></label>
     <label>Aether motes &amp; butterflies <input type="checkbox" id="gfxFx"></label>
     <div class="row"><button id="gfxClose">Close</button><button id="gfxRestart" style="display:none">Restart to apply density</button></div>
-    <small>Shadows, resolution, view distance, wind and particles change instantly. Grass changes instantly. Tree, flower, rock and anti-aliasing quality are built when the game starts, so they apply after a restart (progress resets).</small>
+    <small>Shadows, resolution, view distance, wind and particles change instantly. Grass changes instantly. Tree, flower, rock, hill-forest, terrain-detail and anti-aliasing quality are built when the game starts, so they apply after a restart (progress resets).</small>
   </div>`;
   document.body.appendChild(back);
 
@@ -2305,7 +2460,7 @@ function applyGfxLive() {
   };
   back.querySelectorAll('#gfxPresets button').forEach(b => b.addEventListener('click', () => {
     const p = b.dataset.p;
-    needsRestart = ['flowers', 'trees', 'rocks', 'aa'].some(k => GFX_PRESETS[p][k] !== startQ[k]);
+    needsRestart = ['flowers', 'trees', 'rocks', 'aa', 'terrainSeg', 'hillTrees', 'hillRocks'].some(k => GFX_PRESETS[p][k] !== startQ[k]);
     gfxName = p; Object.assign(Q, GFX_PRESETS[p]); applyGfxLive(); if (!Nature.sync()) GrassField.reset(); save(); sync();
   }));
   shadowCb.addEventListener('change', () => { Q.shadowOn = shadowCb.checked; applyGfxLive(); save(); });
