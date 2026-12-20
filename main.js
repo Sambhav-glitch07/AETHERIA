@@ -1105,7 +1105,7 @@ function currentAction() {
   if (transitioning || !started) return null;
   const px = player.pos.x, pz = player.pos.z;
   if (!inside) {
-    if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < 6) return { label: 'Enter castle', run: tryEnter };
+    if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < 10) return { label: 'Enter castle', run: tryEnter };
   } else {
     if (Math.hypot(px - ALTAR.x, pz - ALTAR.z) < 4) return { label: hall.awakened ? 'Aether Crystal' : (shardCount >= SHARDS_NEEDED ? 'Place Aether Shards' : 'Examine crystal'), run: useAltar };
     if (Math.hypot(px - DOOR.x, pz - DOOR.z) < 4.5) return { label: 'Leave castle', run: leaveCastle };
