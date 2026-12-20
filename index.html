@@ -46,6 +46,15 @@
   #qTitle{font:700 13px var(--title);letter-spacing:.02em}
   #qSub{font-size:11.5px;opacity:.9;margin-top:2px}
   #qDist{font-size:11.5px;color:var(--gold);margin-top:1px}
+  #quest{pointer-events:auto;cursor:pointer}
+  #qList{display:none;margin-top:7px;padding-top:6px;border-top:1px solid var(--gold-dim);font-size:11.5px;line-height:1.7}
+  #qList.open{display:block}
+  #qList .done{opacity:.5;text-decoration:line-through}
+  #qList .cur{color:var(--gold)}
+  #bAct{display:none;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 22px);width:auto;height:auto;padding:11px 24px;
+    border-radius:26px;border-color:var(--gold);background:rgba(40,32,12,.78);font:700 13px var(--title);letter-spacing:.08em;white-space:nowrap}
+  #bAct.show{display:flex}
+  #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .45s;z-index:25}
 
   #stickZone{position:fixed;left:0;bottom:0;width:44%;height:72%;pointer-events:auto;touch-action:none}
   #stickBase{position:absolute;left:calc(var(--sl) + 96px);top:calc(100% - 96px - var(--sb));width:116px;height:116px;margin:-58px 0 0 -58px;
@@ -111,6 +120,7 @@
       <div id="qTitle">Explore Aurelis Ruins</div>
       <div id="qSub">Head to the ancient observatory</div>
       <div id="qDist"></div>
+      <div id="qList"></div>
     </div>
   </div>
 
@@ -121,14 +131,16 @@
   <button class="btn off" id="bDge">DODGE</button>
   <button class="btn" id="bJmp">JUMP</button>
   <button class="btn" id="bRun">RUN</button>
+  <button class="btn" id="bAct"></button>
 </div>
+<div id="fade"></div>
 
 <div id="start">
   <h2>THE LOST REALMS</h2>
   <h1>AETHERIA</h1>
   <div id="loadWrap"><div id="loadBar"><i></i></div><div id="loadTxt">Loading world…</div></div>
   <button id="go">ENTER</button>
-  <div id="help">Left thumb: move. Drag anywhere else: look. Hold RUN to sprint. On desktop: WASD, Shift, Space and mouse drag.</div>
+  <div id="help">Left thumb: move. Drag anywhere else: look. Hold RUN to sprint. Tap the quest panel to see all missions. On desktop: WASD, Shift, Space, E to interact, mouse drag to look.</div>
 </div>
 
 <div id="toast"></div>
