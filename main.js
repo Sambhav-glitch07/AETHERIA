@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 /* =====================================================================
    AETHERIA: THE LOST REALMS  -  Step 1: Aurelis Ruins map
@@ -12,6 +13,9 @@ const PLAYER_HEIGHT = 1.75;
 const CASTLE_URL = 'models/castle.glb';    // the castle landmark
 const CASTLE_WIDTH = 36;                   // metres (longest side)
 const CASTLE_YAW = 0;                      // turn the castle: 0, Math.PI/2, Math.PI ...
+const ENEMY_URL = 'models/enemy.glb';      // your enemy model
+const ENEMY_HEIGHT = 2.0;                  // metres tall (the Crystal Beast / Stag / Fox scale on top of this)
+const ENEMY_YAW_OFFSET = 0;                // set to Math.PI if the enemy walks backwards
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer:coarse)').matches;
@@ -1235,6 +1239,55 @@ for (const camp of CAMPS) {
   camp.kinds.forEach((k, i) => spawnEnemy(k, cx + (i ? 3 : -3), cz + (i ? 1.5 : -1.5)));
 }
 
+// ----- use enemy.glb for every enemy (placeholder shapes stay if the file is missing) -----
+function applyEnemyGlb(e, gltf, fit) {
+  while (e.model.children.length) e.model.remove(e.model.children[0]);   // drop placeholder shapes
+  const root = SkeletonUtils.clone(gltf.scene), flash = [];
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    const own = (m) => { const c = m.clone(); if (c.emissive) flash.push(c); return c; };   // own copy so hit-flash is per enemy
+    o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
+  });
+  const wrap = new THREE.Group(); wrap.add(root); wrap.scale.setScalar(fit.s);
+  wrap.position.set(-fit.ctr.x * fit.s, -fit.minY * fit.s, -fit.ctr.z * fit.s);
+  const yaw = new THREE.Group(); yaw.rotation.y = ENEMY_YAW_OFFSET; yaw.add(wrap);
+  e.model.add(yaw);
+  e.legs = []; e.flash = flash; e.height = ENEMY_HEIGHT * e.T.scale;
+  if (gltf.animations && gltf.animations.length) {
+    const find = (re) => gltf.animations.find(c => re.test(c.name));
+    const clips = { idle: find(/idle|stand|breath/i), walk: find(/walk|run|move/i), attack: find(/attack|hit|strike|bite|slash/i) };
+    if (!clips.idle && !clips.walk) clips.walk = gltf.animations[0];
+    if (!clips.idle) clips.idle = clips.walk;
+    e.mixer = new THREE.AnimationMixer(root); e.acts = {};
+    for (const k in clips) if (clips[k]) e.acts[k] = e.mixer.clipAction(clips[k]);
+    e.curAct = null;
+  }
+}
+new GLTFLoader().load(ENEMY_URL,
+  (gltf) => {
+    try {
+      const root = gltf.scene; root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+      const fit = { s: ENEMY_HEIGHT / size.y, ctr, minY: box.min.y };
+      for (const e of enemies) applyEnemyGlb(e, gltf, fit);
+    } catch (err) { console.error(err); }
+  },
+  undefined,
+  (err) => console.warn('Enemy model not found at ' + ENEMY_URL + ', using placeholder monsters.', err)
+);
+// plays the right enemy animation (idle / walk / attack) if enemy.glb has any
+function updateEnemyAnims(dt) {
+  for (const e of enemies) {
+    if (!e.mixer) continue;
+    const want = (e.state === 'windup' || e.state === 'recover') && e.acts.attack ? 'attack' : (e.moving > .6 && e.acts.walk ? 'walk' : 'idle');
+    const next = e.acts[want] || e.acts.idle;
+    if (next && e.curAct !== next) { next.reset().fadeIn(.18).play(); if (e.curAct) e.curAct.fadeOut(.18); e.curAct = next; }
+    if (e.dead) continue;
+    e.mixer.update(dt);
+  }
+}
+
 function nearestEnemy(range) {
   let best = null, bd = range;
   for (const e of enemies) { if (e.dead) continue; const d = Math.hypot(e.x - player.pos.x, e.z - player.pos.z); if (d < bd) { bd = d; best = e; } }
@@ -1573,7 +1626,7 @@ function tick(now) {
   if (started) updateCombat(dt);
   updatePlayer(dt);
   updateCamera(dt);
-  if (started) { updateEnemies(dt); updateFx(dt); updateCombatUI(dt); }
+  if (started) { updateEnemies(dt); updateEnemyAnims(dt); updateFx(dt); updateCombatUI(dt); }
 
   sky.position.copy(camera.position);
   sun.position.copy(player.pos).addScaledVector(sunDir, 80);
