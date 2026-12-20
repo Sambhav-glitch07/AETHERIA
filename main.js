@@ -1063,6 +1063,225 @@ function updateCamera(dt) {
 }
 
 /* =====================================================================
+   LEVEL 2: THE NUMBER TRIALS  (maths quiz, opens at the awakened crystal)
+   Level 1 = Class 1-3, Level 2 = Class 4-6, Level 3 = Class 7-9
+   ===================================================================== */
+const MathTrial = (function () {
+  const Q_COUNT = 10, PASS_MARK = 7;
+  const LEVELS = {
+    1: { name: 'Level 1', cls: 'Class 1 – 3', blurb: 'Adding, taking away, tables, patterns' },
+    2: { name: 'Level 2', cls: 'Class 4 – 6', blurb: 'Fractions, decimals, area, BODMAS, percent' },
+    3: { name: 'Level 3', cls: 'Class 7 – 9', blurb: 'Algebra, integers, powers, ratio, geometry' }
+  };
+  // Math.random on purpose: the game's own rand() is seeded and would repeat the same questions
+  const ri = (a, b) => Math.floor(a + (b - a + 1) * Math.random());
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const shuffle = (arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const S = (n) => (n < 0 ? '−' + Math.abs(n) : String(n));
+  const NAMES = ['Mira', 'Arin', 'Kavi', 'Zara', 'Dev', 'Isha', 'Rohan', 'Tara'];
+
+  // numeric question: wrong options are near-misses of the answer
+  function N(q, ans, o) {
+    o = o || {};
+    const dec = o.dec || 0, unit = dec ? Math.pow(10, -dec) : 1;
+    const fmt = o.fmt || (dec ? (v) => v.toFixed(dec) : S);
+    const steps = o.steps || [1, -1, 2, -2, 10, -10, 5, -5, 3, -3];
+    const pool = [];
+    for (const st of steps) {
+      const v = +(ans + st * unit).toFixed(dec);
+      if (v !== ans && (ans < 0 || o.neg || v >= 0)) pool.push(fmt(v));
+    }
+    return { q, a: fmt(ans), pool };
+  }
+  // question with hand-made wrong answers (common mistakes)
+  const C = (q, a, wrongs) => ({ q, a: String(a), pool: wrongs.map(String) });
+
+  function build(item) {
+    const seen = new Set([item.a]), opts = [];
+    for (const p of shuffle(item.pool)) if (!seen.has(p)) { seen.add(p); opts.push(p); if (opts.length === 3) break; }
+    let k = 1;
+    while (opts.length < 3) { const f = item.a + ' ' + '.'.repeat(k++); if (!seen.has(f)) { seen.add(f); opts.push(f); } }
+    item.choices = shuffle([item.a, ...opts]);
+    return item;
+  }
+
+  /* ---------- Level 1: classes 1-3 ---------- */
+  const G1 = [
+    () => { const big = Math.random() < .5, a = big ? ri(11, 60) : ri(1, 10), b = big ? ri(2, 9) : ri(1, 10); return N(`${a} + ${b} = ?`, a + b); },
+    () => { const a = ri(8, 40), b = ri(1, Math.min(a - 1, 20)); return N(`${a} − ${b} = ?`, a - b); },
+    () => { const a = pick([2, 3, 4, 5, 10]), b = ri(1, 10); return N(`${a} × ${b} = ?`, a * b, { steps: [a, -a, 1, -1, 2, -2, 10] }); },
+    () => { const a = ri(2, 15), b = ri(2, 15); return N(`${a} + ? = ${a + b}`, b); },
+    () => { const st = pick([2, 3, 4, 5, 10]), s0 = ri(1, 10), t = [0, 1, 2, 3].map(i => s0 + i * st); return N(`What comes next?   ${t.join(', ')}, ?`, s0 + 4 * st, { steps: [1, -1, st, -st, 2] }); },
+    () => { const a = ri(5, 30), b = ri(2, 20); return N(`${pick(NAMES)} has ${a} Aether shards and finds ${b} more. How many shards now?`, a + b); },
+    () => { const a = ri(6, 20), b = ri(1, a - 1); return N(`A fox has ${a} berries and eats ${b}. How many berries are left?`, a - b); },
+    () => { const k = ri(2, 20); return Math.random() < .5 ? N(`Half of ${2 * k} = ?`, k) : N(`Double ${k} = ?`, 2 * k); },
+    () => { const nums = shuffle([...new Set(Array.from({ length: 8 }, () => ri(10, 99)))]).slice(0, 4), mx = Math.max(...nums); return { q: 'Which is the BIGGEST number?', a: String(mx), pool: nums.filter(n => n !== mx).map(String) }; },
+    () => { const ev = 2 * ri(2, 40), odds = shuffle([...new Set(Array.from({ length: 8 }, () => 2 * ri(1, 40) + 1))]).slice(0, 3); return { q: 'Which number is EVEN?', a: String(ev), pool: odds.map(String) }; },
+    () => { const n = ri(11, 99); return N(`How many tens are in ${n}?`, Math.floor(n / 10)); }
+  ];
+
+  /* ---------- Level 2: classes 4-6 ---------- */
+  const G2 = [
+    () => { const a = ri(12, 99), b = ri(2, 9); return N(`${a} × ${b} = ?`, a * b, { steps: [10, -10, 1, -1, 100, -100, 2] }); },
+    () => { const b = ri(2, 12), c = ri(5, 30); return N(`${b * c} ÷ ${b} = ?`, c); },
+    () => { const a = ri(120, 899), b = ri(100, 999 - a + 100); return Math.random() < .5 ? N(`${a} + ${b} = ?`, a + b, { steps: [10, -10, 100, -100, 1, -1] }) : N(`${a + b} − ${b} = ?`, a, { steps: [10, -10, 100, -100, 1, -1] }); },
+    () => { const d = ri(4, 12), n1 = ri(1, d - 3), n2 = ri(1, d - 1 - n1), s = n1 + n2; return C(`${n1}/${d} + ${n2}/${d} = ?`, `${s}/${d}`, [`${s}/${2 * d}`, `${s + 1}/${d}`, `${Math.max(1, s - 1)}/${d}`, `${n1 * n2}/${d}`]); },
+    () => { const n = ri(1, 4), d = ri(n + 1, 9), k = ri(2, 5); return N(`${n}/${d} = ?/${d * k}`, n * k, { steps: [1, -1, k, -k, 2] }); },
+    () => { const x = ri(11, 99), y = ri(11, 99); return N(`${(x / 10).toFixed(1)} + ${(y / 10).toFixed(1)} = ?`, (x + y) / 10, { dec: 1 }); },
+    () => { const l = ri(5, 15), w = ri(3, l - 1); return C(`A rectangle is ${l} m long and ${w} m wide. What is its AREA (m²)?`, l * w, [2 * (l + w), l + w, l * w + l, l * w - w]); },
+    () => { const l = ri(5, 15), w = ri(3, l - 1); return C(`A rectangle is ${l} m long and ${w} m wide. What is its PERIMETER (m)?`, 2 * (l + w), [l * w, l + w, 2 * l + w, 2 * l * w]); },
+    () => { const a = ri(2, 9), b = ri(2, 9), c = ri(2, 9); return Math.random() < .5 ? C(`${a} + ${b} × ${c} = ?`, a + b * c, [(a + b) * c, a * b + c, a + b + c, a * b * c]) : C(`(${a} + ${b}) × ${c} = ?`, (a + b) * c, [a + b * c, a * b + c, a + b + c, a * b * c]); },
+    () => { const p = pick([10, 20, 25, 50]), n = pick([40, 60, 80, 100, 120, 160, 200, 240]); return N(`${p}% of ${n} = ?`, n * p / 100, { steps: [p, -p, 5, -5, 10, -10, 20] }); },
+    () => { const [a, b, l] = pick([[4, 6, 12], [6, 8, 24], [3, 5, 15], [6, 9, 18], [4, 10, 20], [8, 12, 24], [5, 10, 10], [3, 7, 21]]); return N(`What is the LCM of ${a} and ${b}?`, l, { steps: [a, b, -a, 2, -2, a * b] }); },
+    () => { const [a, b, h] = pick([[12, 18, 6], [16, 24, 8], [15, 25, 5], [20, 30, 10], [18, 27, 9], [14, 21, 7]]); return N(`What is the HCF of ${a} and ${b}?`, h, { steps: [1, 2, -1, -2, 3] }); },
+    () => { const k = ri(2, 9), t = pick([['m', 'cm', 100], ['km', 'm', 1000], ['kg', 'g', 1000]]); return N(`${k} ${t[0]} = ? ${t[1]}`, k * t[2], { steps: [10, -10 / 10, 100, 1000, -100].map(x => x * k), fmt: S }); },
+    () => { const a = ri(2, 9), b = ri(a + 1, 15); return N(`${a} − ${b} = ?`, a - b, { steps: [1, -1, 2, -2, 2 * a, b + a] }); },
+    () => { const a = ri(6, 15), b = ri(3, 9); return N(`A box holds ${a} shards. How many shards are in ${b} boxes?`, a * b, { steps: [a, -a, b, -b, 10, -10] }); },
+    () => { const a = ri(10, 40), b = ri(10, 40); let c = ri(10, 40); c += (3 - (a + b + c) % 3) % 3; return N(`What is the average (mean) of ${a}, ${b} and ${c}?`, (a + b + c) / 3, { steps: [1, -1, 2, -2, 3] }); }
+  ];
+
+  /* ---------- Level 3: classes 7-9 ---------- */
+  const G3 = [
+    () => { const a = ri(2, 9), x = ri(1, 12), b = ri(1, 15); return N(`Solve for x:   ${a}x + ${b} = ${a * x + b}`, x, { steps: [1, -1, 2, -2, 3] }); },
+    () => { const a = ri(2, 9), x = ri(2, 12), b = ri(1, Math.min(10, a * x - 1)); return N(`Solve for x:   ${a}x − ${b} = ${a * x - b}`, x, { steps: [1, -1, 2, -2, 3] }); },
+    () => { const a = ri(2, 6), k = ri(2, 9), b = ri(1, 9); return N(`Solve for x:   x ÷ ${a} + ${b} = ${k + b}`, a * k, { steps: [a, -a, 1, -1, k] }); },
+    () => { const a = ri(2, 12), b = ri(2, 12); return Math.random() < .5 ? N(`(−${a}) × ${b} = ?`, -a * b, { steps: [2 * a * b, a, -a, 1, -1, 10] }) : N(`(−${a}) × (−${b}) = ?`, a * b, { neg: true, steps: [-2 * a * b, -2 * a * b + 0, 1, -1, 10, -10] }); },
+    () => { const a = ri(2, 12), b = ri(2, 9); return N(`(−${a * b}) ÷ ${b} = ?`, -a, { steps: [2 * a, a, 1, -1, 2] }); },
+    () => { const a = ri(11, 25); return C(`${a}² = ?`, a * a, [a * 2, a * a + a, a * a - a, a * a + 10]); },
+    () => { const a = ri(6, 25); return N(`√${a * a} = ?`, a, { steps: [1, -1, 2, -2, 10] }); },
+    () => { const a = ri(2, 9); return C(`${a}³ = ?`, a * a * a, [a * a, a * 3, a * a * a + a, 3 * a * a]); },
+    () => { const m = ri(2, 6), n = ri(2, 6); return C(`2^${m} × 2^${n} = 2^?`, m + n, [m * n, m + n + 1, m + n - 1, Math.abs(m - n) + 1]); },
+    () => { const price = 100 * ri(2, 10), d = pick([10, 20, 25, 30]); return C(`A bag costs ₹${price}. After a ${d}% discount, what is the price?`, price * (100 - d) / 100, [price * d / 100, price - d, price + price * d / 100, price * (100 - d) / 100 + 10]); },
+    () => { const cp = 100 * ri(2, 10), p = pick([10, 20, 25, 50]), sp = cp * (100 + p) / 100; return N(`Bought for ₹${cp}, sold for ₹${sp}. Profit % = ?`, p, { steps: [5, -5, 10, -10, 15] }); },
+    () => { const P = 1000 * ri(1, 5), r = ri(2, 10), t = ri(2, 5), si = P * r * t / 100; return C(`Simple interest on ₹${P} at ${r}% per year for ${t} years?`, si, [si + P, P * r / 100, si * 2, si + 100]); },
+    () => { const a = ri(1, 5), b = ri(a + 1, 7), k = ri(2, 12); return C(`Share ${k * (a + b)} shards in the ratio ${a} : ${b}. How many in the LARGER share?`, b * k, [a * k, (a + b) * k / 2, b * k + k, b * k - k]); },
+    () => { const a = ri(2, 9); let b = ri(2, 9); while (b === a) b = ri(2, 9); return C(`Simplify:   ${a}x + ${b}x`, `${a + b}x`, [`${a * b}x`, `${a + b}x²`, `${Math.abs(a - b)}x`, `${a + b}`]); },
+    () => { const a = ri(2, 9); let b = ri(2, 9); while (b === a) b = ri(2, 9); return C(`Simplify:   ${a}x × ${b}x`, `${a * b}x²`, [`${a + b}x²`, `${a * b}x`, `${a + b}x`, `${a * b}x⁴`]); },
+    () => { const a = ri(2, 9); let b = ri(2, 9); while (b === a) b = ri(2, 9); return C(`Expand:   (x + ${a})(x + ${b})`, `x² + ${a + b}x + ${a * b}`, [`x² + ${a * b}x + ${a + b}`, `x² + ${a + b}x + ${a + b}`, `x² + ${a * b}`, `x² + ${a + b}x`]); },
+    () => { const [a, b, c] = pick([[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25], [6, 8, 10], [9, 12, 15]]); return N(`A right triangle has sides ${a} cm and ${b} cm. How long is the hypotenuse (cm)?`, c, { steps: [1, -1, 2, -2, a, b] }); },
+    () => { const a = ri(30, 80); let b = ri(30, 80); while (a + b > 150) b = ri(30, 80); return N(`Two angles of a triangle are ${a}° and ${b}°. The third angle is ?°`, 180 - a - b, { steps: [10, -10, 20, -20, 5] }); },
+    () => { const r = pick([7, 14, 21]); return Math.random() < .5 ? C(`Area of a circle of radius ${r} cm? (π = 22/7)`, 22 * r * r / 7, [44 * r / 7, 22 * r * r / 7 / 2, 22 * r / 7, 22 * r * r / 7 * 2]) : C(`Circumference of a circle of radius ${r} cm? (π = 22/7)`, 44 * r / 7, [22 * r * r / 7, 22 * r / 7, 88 * r / 7, 44 * r / 7 + r]); },
+    () => { const l = ri(2, 9), w = ri(2, 9), h = ri(2, 9); return C(`Volume of a cuboid ${l} × ${w} × ${h}?`, l * w * h, [l + w + h, 2 * (l * w + w * h + h * l), l * w * h + l, l * w + h]); },
+    () => { const x = ri(2, 6), a = ri(2, 5), b = ri(1, 20); return N(`If x = ${x}, find the value of ${a}x² − ${b}`, a * x * x - b, { steps: [a, -a, 2, -2, 10, -10, x] }); },
+    () => { const d = ri(2, 6), t1 = d + ri(1, 6), seq = [0, 1, 2, 3].map(i => t1 + i * d), c = t1 - d; return C(`Find the nth term:   ${seq.join(', ')}, ...`, `${d}n + ${c}`, [`${c}n + ${d}`, `${d}n + ${t1}`, `${d + 1}n + ${c}`, `${d}n − ${c}`]); }
+  ];
+  const GENS = { 1: G1, 2: G2, 3: G3 };
+
+  function makeSet(level) {
+    const out = [], used = new Set(); let guard = 0;
+    while (out.length < Q_COUNT && guard++ < 200) {
+      const g = pick(GENS[level]); let it; try { it = g(); } catch (e) { continue; }
+      if (used.has(it.q)) continue; used.add(it.q); out.push(build(it));
+    }
+    return out;
+  }
+
+  /* ---------- UI ---------- */
+  const css = document.createElement('style');
+  css.textContent = `
+  #mtBack{position:fixed;inset:0;z-index:10000;background:rgba(4,8,16,.88);display:none;align-items:center;justify-content:center;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  #mtBack.open{display:flex}
+  #mtBox{position:relative;width:min(640px,96vw);max-height:96vh;overflow:auto;background:linear-gradient(#142236,#0d1622);border:2px solid #e3c677;border-radius:16px;padding:18px 20px 16px;color:#f4ecd6;font-family:Georgia,serif;box-shadow:0 0 40px rgba(120,220,255,.25)}
+  #mtX{position:absolute;top:8px;right:10px;width:34px;height:34px;border-radius:50%;border:1.5px solid #5d6b80;background:#1b2738;color:#f4ecd6;font-size:16px;cursor:pointer}
+  #mtBox h2{margin:0 36px 4px 0;font-size:clamp(18px,4.2vw,24px);letter-spacing:.08em;color:#e3c677}
+  #mtBox p{margin:4px 0 10px;color:#c4d2e2;font-size:clamp(13px,3.2vw,15px);line-height:1.4}
+  .mtCards{display:grid;gap:9px;margin:10px 0}
+  .mtCard{display:block;width:100%;text-align:left;padding:11px 14px;border-radius:12px;border:1.5px solid #5d6b80;background:#1b2738;color:#f4ecd6;font-family:inherit;cursor:pointer}
+  .mtCard b{display:block;font-size:clamp(16px,4vw,19px);color:#ffe9a8}
+  .mtCard span{font-size:clamp(12px,3vw,14px);color:#b7c6d8}
+  .mtCard.last{border-color:#e3c677;background:#2e2a17}
+  .mtTop{display:flex;justify-content:space-between;font-size:clamp(12px,3vw,14px);color:#9fc3d8;margin-right:36px}
+  .mtBar{height:8px;border-radius:5px;background:#0a111b;border:1px solid #33465c;margin:7px 0 12px;overflow:hidden}
+  .mtBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cc9ff,#fff2b0);transition:width .35s}
+  .mtQ{font-size:clamp(20px,5.2vw,30px);line-height:1.3;margin:6px 0 14px;min-height:2.4em;color:#fff}
+  .mtOpts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mtOpt{padding:clamp(10px,2.6vw,16px) 8px;border-radius:12px;border:2px solid #5d6b80;background:#1b2738;color:#f4ecd6;font:600 clamp(17px,4.4vw,24px) Georgia,serif;cursor:pointer;min-height:56px}
+  .mtOpt.good{border-color:#59d27a;background:#1d4a2c}
+  .mtOpt.bad{border-color:#e05a5a;background:#4a1d1d}
+  .mtOpt[disabled]{cursor:default}
+  .mtFb{min-height:1.5em;margin-top:10px;font-size:clamp(14px,3.6vw,17px)}
+  .mtBig{font-size:clamp(34px,10vw,56px);text-align:center;margin:6px 0}
+  .mtRow{display:flex;gap:9px;margin-top:12px;flex-wrap:wrap}
+  .mtRow button{flex:1;min-width:120px;padding:11px 8px;border-radius:11px;border:1.5px solid #e3c677;background:#3a3016;color:#ffe9a8;font:600 15px Georgia,serif;cursor:pointer}
+  .mtRow button.alt{border-color:#5d6b80;background:#1b2738;color:#f4ecd6}`;
+  document.head.appendChild(css);
+  const back = document.createElement('div'); back.id = 'mtBack';
+  back.innerHTML = '<div id="mtBox"><button id="mtX" aria-label="Close">✕</button><div id="mtScreen"></div></div>';
+  document.body.appendChild(back);
+  const scr = back.querySelector('#mtScreen');
+
+  let isOpen = false, passed = false, level = 1, qs = [], idx = 0, score = 0, locked = false, timer = 0;
+  try { level = clamp(parseInt(localStorage.getItem('aetheria_math_level'), 10) || 1, 1, 3); } catch (e) { /* ignore */ }
+  const lastLevel = level;
+
+  function showMenu(intro) {
+    clearTimeout(timer);
+    scr.innerHTML = `<h2>THE NUMBER TRIALS</h2>
+      <p>${intro ? 'The Aether Crystal is awake – and it has questions for you!' : 'The crystal hums, waiting for your answers.'}
+      Choose your level. Answer <b>${Q_COUNT}</b> questions and get <b>${PASS_MARK}</b> right to pass. Passing restores your HP and MP.</p>
+      <div class="mtCards">${[1, 2, 3].map(l => `<button class="mtCard${l === lastLevel ? ' last' : ''}" data-lv="${l}"><b>${LEVELS[l].name} · ${LEVELS[l].cls}${l === lastLevel ? '  ★ last played' : ''}</b><span>${LEVELS[l].blurb}</span></button>`).join('')}</div>`;
+  }
+  function startTrial(l) {
+    level = l; try { localStorage.setItem('aetheria_math_level', String(l)); } catch (e) { /* ignore */ }
+    qs = makeSet(l); idx = 0; score = 0; showQuestion();
+  }
+  function showQuestion() {
+    locked = false; const it = qs[idx];
+    scr.innerHTML = `<div class="mtTop"><span>${LEVELS[level].name} · ${LEVELS[level].cls}</span><span>Question ${idx + 1} / ${qs.length} &nbsp;·&nbsp; ✔ ${score}</span></div>
+      <div class="mtBar"><i style="width:${(idx / qs.length) * 100}%"></i></div>
+      <div class="mtQ">${it.q}</div>
+      <div class="mtOpts">${it.choices.map((c, i) => `<button class="mtOpt" data-i="${i}">${c}</button>`).join('')}</div>
+      <div class="mtFb"></div>`;
+  }
+  function answer(i) {
+    if (locked) return; locked = true;
+    const it = qs[idx], btns = [...scr.querySelectorAll('.mtOpt')], ok = it.choices[i] === it.a;
+    btns.forEach((b, k) => { b.disabled = true; if (it.choices[k] === it.a) b.classList.add('good'); else if (k === i) b.classList.add('bad'); });
+    if (ok) score++;
+    scr.querySelector('.mtFb').innerHTML = ok ? '<span style="color:#7be59a">✔ Correct! The crystal glows brighter.</span>' : `<span style="color:#ff8f8f">✘ Not quite. The answer is <b>${it.a}</b>.</span>`;
+    scr.querySelector('.mtBar i').style.width = ((idx + 1) / qs.length) * 100 + '%';
+    try { if (ok && hall.light) hall.light.intensity = 60 + 5 * score; } catch (e) { /* ignore */ }
+    timer = setTimeout(() => { idx++; if (idx >= qs.length) showResult(); else showQuestion(); }, ok ? 1100 : 2100);
+  }
+  function showResult() {
+    const pass = score >= PASS_MARK, stars = score >= 9 ? 3 : score >= 8 ? 2 : score >= PASS_MARK ? 1 : 0;
+    if (pass) {
+      passed = true; combat.hp = combat.maxHp; combat.mp = combat.maxMp; questTimer = 0;
+      toast('Level 2 complete! The crystal restores your strength.', 4500);
+    }
+    scr.innerHTML = `<h2>${pass ? 'TRIAL PASSED!' : 'TRIAL NOT PASSED'}</h2>
+      <div class="mtBig">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+      <p style="text-align:center;font-size:clamp(18px,5vw,26px);color:#fff">You scored ${score} / ${qs.length}</p>
+      <p style="text-align:center">${pass ? (score === qs.length ? 'Perfect! The crystal blazes with light.' : 'The crystal shines brighter. Well done, hero!') : `You need ${PASS_MARK} to pass. The crystal flickers... try again!`}</p>
+      <div class="mtRow"><button data-act="again">Play again</button><button class="alt" data-act="menu">Change level</button><button class="alt" data-act="close">Close</button></div>`;
+  }
+  function open(intro) { isOpen = true; back.classList.add('open'); showMenu(intro); }
+  function close() { isOpen = false; clearTimeout(timer); back.classList.remove('open'); }
+
+  back.addEventListener('pointerdown', (e) => e.stopPropagation());
+  back.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  back.addEventListener('click', (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.id === 'mtX') close();
+    else if (t.dataset.lv) startTrial(+t.dataset.lv);
+    else if (t.dataset.i !== undefined) answer(+t.dataset.i);
+    else if (t.dataset.act === 'again') startTrial(level);
+    else if (t.dataset.act === 'menu') showMenu(false);
+    else if (t.dataset.act === 'close') close();
+  });
+  // while the quiz is open, keys go to the quiz only (1-4 answer, Esc closes) - never to the game
+  window.addEventListener('keydown', (e) => {
+    if (!isOpen) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (e.code === 'Escape') { close(); return; }
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    if (m && scr.querySelector('.mtOpt')) answer(+m[1] - 1);
+  }, true);
+
+  return { open, close, setPassed(v) { passed = !!v; }, get passed() { return passed; }, get isOpen() { return isOpen; } };
+})();
+
+/* =====================================================================
    MISSIONS + INTERACTIONS
    ===================================================================== */
 function nearestShard() {
@@ -1076,7 +1295,8 @@ const MISSIONS = [
   { id: 'hunt', title: 'Clear the Ruins', sub: () => `Defeat the monsters near the road (${Math.min(5, combat.kills)}/5)`, target: () => nearestEnemy(1e9), done: () => combat.kills >= 5 },
   { id: 'castle', title: 'Reach Aetheria Castle', sub: 'Follow the old road east to the castle gate', target: () => CASTLE_GATE, done: (d) => !inside && d < 8 },
   { id: 'enter', title: 'Enter the castle', sub: 'Stand at the gate and press the button', target: () => CASTLE_GATE, done: () => inside },
-  { id: 'altar', title: 'Awaken the Aether Crystal', sub: 'Place the shards on the altar in the great hall', target: () => ALTAR, done: () => hall.awakened }
+  { id: 'altar', title: 'Awaken the Aether Crystal', sub: 'Place the shards on the altar in the great hall', target: () => ALTAR, done: () => hall.awakened },
+  { id: 'trial', title: 'Level 2: The Number Trials', sub: 'Answer the awakened crystal\'s questions (7 of 10 to pass)', target: () => ALTAR, done: () => MathTrial.passed }
 ];
 const missionList = () => castleLoaded ? MISSIONS : MISSIONS.slice(0, 3);
 let mIdx = 0, questTimer = 0, lastListKey = '';
@@ -1091,8 +1311,8 @@ function updateMissions(dt) {
   const l = missionList();
   refreshQuestList();
   if (mIdx >= l.length) {
-    $('qTitle').textContent = 'Chapter 1 complete';
-    $('qSub').textContent = castleLoaded ? 'The Aether Crystal is awake. More realms are coming.' : 'All shards found. More realms are coming.';
+    $('qTitle').textContent = castleLoaded ? 'Level 2 complete' : 'Chapter 1 complete';
+    $('qSub').textContent = castleLoaded ? 'The crystal is pleased with your wisdom. More realms are coming.' : 'All shards found. More realms are coming.';
     $('qDist').textContent = ''; return;
   }
   const m = l[mIdx], tg = m.target(), d = tg ? Math.hypot(player.pos.x - tg.x, player.pos.z - tg.z) : 0;
@@ -1126,12 +1346,13 @@ function tryEnter() {
   else enterCastle();
 }
 function useAltar() {
-  if (hall.awakened) { toast('The crystal hums softly.', 2000); return; }
+  if (hall.awakened) { MathTrial.open(false); return; }
   if (shardCount < SHARDS_NEEDED) { toast(`The crystal is dim. It needs ${SHARDS_NEEDED} Aether Shards (${shardCount}/${SHARDS_NEEDED}).`, 3500); return; }
   hall.awakened = true;
   hall.crystal.material.color.set(0xfff2b0); hall.crystal.scale.setScalar(1.3);
   hall.beam.visible = true; hall.light.intensity = 60; hall.orbit.forEach(m => { m.visible = true; });
   toast('The Aether Crystal awakens!', 4500); questTimer = 0;
+  setTimeout(() => MathTrial.open(true), 3000);   // Level 2 begins
 }
 function currentAction() {
   if (transitioning || !started) return null;
@@ -1139,7 +1360,7 @@ function currentAction() {
   if (!inside) {
     if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < 10) return { label: 'Enter castle', run: tryEnter };
   } else {
-    if (Math.hypot(px - ALTAR.x, pz - ALTAR.z) < 4) return { label: hall.awakened ? 'Aether Crystal' : (shardCount >= SHARDS_NEEDED ? 'Place Aether Shards' : 'Examine crystal'), run: useAltar };
+    if (Math.hypot(px - ALTAR.x, pz - ALTAR.z) < 4) return { label: hall.awakened ? (MathTrial.passed ? 'Replay Number Trial' : 'Begin Number Trial') : (shardCount >= SHARDS_NEEDED ? 'Place Aether Shards' : 'Examine crystal'), run: useAltar };
     if (Math.hypot(px - DOOR.x, pz - DOOR.z) < 4.5) return { label: 'Leave castle', run: leaveCastle };
   }
   return null;
@@ -1859,6 +2080,69 @@ function applyGfxLive() {
   $('gfxClose').addEventListener('click', close);
   back.addEventListener('click', (e) => { if (e.target === back) close(); });
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyG' && !e.repeat) (back.classList.contains('open') ? close() : open()); });
+})();
+
+/* =====================================================================
+   PROGRESS SAVE  (stored in this browser; autosaves every few seconds)
+   ===================================================================== */
+const SAVE_KEY = 'aetheria_save_v1';
+let saveDisabled = false, loadedFromSave = false;
+function collectSave() {
+  return {
+    v: 1, t: Date.now(),
+    shards: shards.map((sh, i) => sh.taken ? i : -1).filter(i => i >= 0),
+    mIdx, kills: combat.kills, hp: Math.round(combat.hp), mp: Math.round(combat.mp),
+    awakened: !!hall.awakened, trial: !!MathTrial.passed,
+    x: +(inside ? CASTLE_GATE.x : player.pos.x).toFixed(2), z: +(inside ? CASTLE_GATE.z + 2.5 : player.pos.z).toFixed(2), face: +player.face.toFixed(2)
+  };
+}
+function saveGame() {
+  if (saveDisabled || !started || combat.dead) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(collectSave())); } catch (e) { /* storage full or blocked: ignore */ }
+}
+function loadGame() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
+  if (!d || d.v !== 1) return;
+  try {
+    // shards already collected
+    for (const i of (Array.isArray(d.shards) ? d.shards : [])) {
+      const sh = shards[i]; if (sh && !sh.taken) { sh.taken = true; scene.remove(sh.group); shardCount++; }
+    }
+    // missions / fights
+    mIdx = clamp(d.mIdx | 0, 0, MISSIONS.length); questTimer = 0;
+    combat.kills = Math.max(0, d.kills | 0);
+    combat.hp = clamp(+d.hp || combat.maxHp, 10, combat.maxHp); combat.mp = clamp(+d.mp || combat.maxMp, 0, combat.maxMp);
+    // awakened crystal + maths level
+    if (d.awakened) {
+      hall.awakened = true;
+      hall.crystal.material.color.set(0xfff2b0); hall.crystal.scale.setScalar(1.3);
+      hall.beam.visible = true; hall.light.intensity = 60; hall.orbit.forEach(m => { m.visible = true; });
+    }
+    MathTrial.setPassed(d.trial);
+    // position (always outside; if you saved in the castle you wake at its gate)
+    const x = +d.x, z = +d.z;
+    if (isFinite(x) && isFinite(z) && Math.hypot(x, z) < 90) teleport(x, z, isFinite(+d.face) ? +d.face : Math.PI, 0);
+    loadedFromSave = true;
+  } catch (e) { console.warn('Could not restore save', e); }
+}
+loadGame();
+setInterval(saveGame, 3000);
+window.addEventListener('pagehide', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+$('go').addEventListener('click', () => { if (loadedFromSave) setTimeout(() => toast('Welcome back! Your progress was restored.', 3500), 700); });
+
+// "New game" button inside the graphics menu
+(function () {
+  const box = document.getElementById('gfxBox'); if (!box) return;
+  const row = document.createElement('div'); row.className = 'row';
+  const b = document.createElement('button'); b.textContent = 'Start new game (erase progress)'; b.style.borderColor = '#a85a5a';
+  let armed = 0;
+  b.addEventListener('click', () => {
+    if (!armed) { armed = 1; b.textContent = 'Tap again to ERASE everything'; b.style.background = '#4a1d1d'; setTimeout(() => { armed = 0; b.textContent = 'Start new game (erase progress)'; b.style.background = ''; }, 4000); return; }
+    saveDisabled = true; try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } location.reload();
+  });
+  row.appendChild(b); box.insertBefore(row, box.querySelector('small'));
 })();
 
 /* =====================================================================
