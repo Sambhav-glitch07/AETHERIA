@@ -15,6 +15,9 @@ const CASTLE_YAW = 0;                      // turn the castle: 0, Math.PI/2, Mat
 const ENEMY_URL = 'models/enemy.glb';      // your enemy model
 const ENEMY_HEIGHT = 2.0;                  // metres tall (the Crystal Beast / Stag / Fox scale on top of this)
 const ENEMY_YAW_OFFSET = 0;                // set to Math.PI if the enemy walks backwards
+const SFX_PUNCHES = ['sounds/universfield-punch-03-352040.mp3', 'sounds/punch-04.mp3'];   // played in order: 3, 4, 3, 4 ...  (rename the 2nd to match your Punch 4 file)
+const BATTLE_MUSIC_URL = 'sounds/tatamusic-battle-warrior-fighting-drums-478210.mp3';   // plays while enemies are chasing / fighting you
+const SFX_VOLUME = 0.9, BATTLE_VOLUME = 0.55;
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer:coarse)').matches;
@@ -1415,6 +1418,7 @@ function playerDie() {
 
 // ----- player actions -----
 function startAttack() {
+  playPunch();
   const c = combat;
   c.comboStep = c.comboTimer > 0 ? (c.comboStep + 1) % 3 : 0; c.comboTimer = .95;
   c.atkDur = [.36, .36, .55][c.comboStep]; c.atkT = 0; c.atkHit = false; c.faceLock = .3;
@@ -1735,6 +1739,57 @@ function updateAtmosphere(dt) {
 }
 
 /* =====================================================================
+   AUDIO  (punch sounds + battle music)
+   ===================================================================== */
+let actx = null, punchBufs = [null, null], punchIdx = 0;
+function getAudioCtx() {
+  if (!actx) {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    actx = new AC();
+    SFX_PUNCHES.forEach((url, i) => {
+      fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(b => new Promise((ok, no) => actx.decodeAudioData(b, ok, no)))
+        .then(buf => { punchBufs[i] = buf; })
+        .catch(err => console.warn('Punch sound not loaded: ' + url, err));
+    });
+  }
+  return actx;
+}
+// phones only allow sound after a tap, so wake the audio up on the first touch / key
+function unlockAudio() {
+  const c = getAudioCtx(); if (c && c.state === 'suspended') c.resume();
+  if (!battleAudio) { battleAudio = new Audio(BATTLE_MUSIC_URL); battleAudio.loop = true; battleAudio.preload = 'auto'; battleAudio.volume = 0; }
+}
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlockAudio, { capture: true });
+
+function playPunch() {
+  const c = getAudioCtx(); if (!c) return;
+  if (c.state === 'suspended') c.resume();
+  const i = punchIdx++ % 2;                       // 0 = Punch 3, 1 = Punch 4, 0, 1 ...
+  let buf = punchBufs[i], rate = 1;
+  if (!buf) { buf = punchBufs[0]; rate = .9; }    // Punch 4 file missing -> reuse Punch 3, slightly deeper
+  if (!buf) return;
+  const src = c.createBufferSource(), g = c.createGain();
+  src.buffer = buf; src.playbackRate.value = rate; g.gain.value = SFX_VOLUME;
+  src.connect(g); g.connect(c.destination); src.start();
+}
+
+let battleAudio = null, battleVol = 0, battleHold = 0;
+function updateAudio(dt) {
+  if (!battleAudio) return;
+  // "in battle" = a monster is running at us, winding up or recovering from a hit
+  const engaged = !inside && !combat.dead && enemies.some(e => !e.dead && (e.state === 'chase' || e.state === 'windup' || e.state === 'recover' || e.state === 'hurt'));
+  if (engaged) battleHold = 3;                    // keep the music going 3 s after the last threat ends
+  else battleHold -= dt;
+  const want = battleHold > 0 ? BATTLE_VOLUME : 0;
+  battleVol += clamp(want - battleVol, -dt * .7, dt * 1.6);   // quick fade in, slower fade out
+  if (battleVol > .01) {
+    battleAudio.volume = clamp(battleVol, 0, 1);
+    if (battleAudio.paused) battleAudio.play().catch(() => {});
+  } else if (!battleAudio.paused) { battleAudio.pause(); battleVol = 0; }
+}
+
+/* =====================================================================
    GRAPHICS SETTINGS MENU
    ===================================================================== */
 function applyGfxLive() {
@@ -1819,7 +1874,7 @@ function tick(now) {
   if (started) updateCombat(dt);
   updatePlayer(dt);
   updateCamera(dt);
-  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } try { updateAtmosphere(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
+  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } try { updateAtmosphere(dt); } catch (er) { /* never block rendering */ } try { updateAudio(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
 
   sky.position.copy(camera.position);
   sun.position.copy(player.pos).addScaledVector(sunDir, 80);
