@@ -15,6 +15,7 @@ const CASTLE_YAW = 0;                      // turn the castle: 0, Math.PI/2, Mat
 const ENEMY_URL = 'models/enemy.glb';      // your enemy model
 const ENEMY_HEIGHT = 2.0;                  // metres tall (the Crystal Beast / Stag / Fox scale on top of this)
 const ENEMY_YAW_OFFSET = 0;                // set to Math.PI if the enemy walks backwards
+const NATURE_URL = 'models/nature_ultra.glb';   // Ultra only: textured grass + birch trees (Jack Bronswijk, CC BY 4.0)
 const SFX_PUNCHES = ['sounds/universfield-punch-03-352040.mp3', 'sounds/punch-04.mp3'];   // played in order: 3, 4, 3, 4 ...  (rename the 2nd to match your Punch 4 file)
 const BATTLE_MUSIC_URL = 'sounds/tatamusic-battle-warrior-fighting-drums-478210.mp3';   // plays while enemies are chasing / fighting you
 const SFX_VOLUME = 0.9, BATTLE_VOLUME = 0.55;
@@ -24,10 +25,10 @@ const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchM
 /* ---------- graphics presets (menu: gear button at the top, or press G) ----------
    'medium' = your original phone settings, 'high' = your original desktop settings. */
 const GFX_PRESETS = {
-  low:    { shadowOn: false, shadow: 512,  aa: false, pr: 1,   grass: 700,  flowers: 120,  trees: 70,  rocks: 25,  motes: 0,   fly: 0,  wind: false, fog: 320, tex: 512 },
-  medium: { shadowOn: true,  shadow: 1024, aa: false, pr: 1.5, grass: 1300, flowers: 260,  trees: 110, rocks: 45,  motes: 60,  fly: 6,  wind: true,  fog: 450, tex: 1024 },
-  high:   { shadowOn: true,  shadow: 2048, aa: true,  pr: 2,   grass: 3200, flowers: 600,  trees: 170, rocks: 70,  motes: 140, fly: 12, wind: true,  fog: 560, tex: 2048 },
-  ultra:  { shadowOn: true,  shadow: 4096, aa: true,  pr: 2.5, grass: 5500, flowers: 1000, trees: 230, rocks: 100, motes: 260, fly: 20, wind: true,  fog: 700, tex: 4096 }
+  low:    { shadowOn: false, shadow: 512,  aa: false, pr: 1,   kit: false, kitD: 0, grassD: .45, grassDist: 15, flowers: 120,  trees: 70,  rocks: 25,  motes: 0,   fly: 0,  wind: false, fog: 320, tex: 512 },
+  medium: { shadowOn: true,  shadow: 1024, aa: false, pr: 1.5, kit: false, kitD: 0, grassD: 1.0, grassDist: 22, flowers: 260,  trees: 110, rocks: 45,  motes: 60,  fly: 6,  wind: true,  fog: 450, tex: 1024 },
+  high:   { shadowOn: true,  shadow: 2048, aa: true,  pr: 2,   kit: false, kitD: 0, grassD: 1.8, grassDist: 32, flowers: 600,  trees: 170, rocks: 70,  motes: 140, fly: 12, wind: true,  fog: 560, tex: 2048 },
+  ultra:  { shadowOn: true,  shadow: 4096, aa: true,  pr: 2.5, kit: true,  kitD: 2.4, grassD: 2.8, grassDist: 34, flowers: 1000, trees: 230, rocks: 100, motes: 260, fly: 20, wind: true,  fog: 700, tex: 4096 }
 };
 let gfxSaved = {};
 try { gfxSaved = JSON.parse(localStorage.getItem('aetheria_gfx') || '{}') || {}; } catch (e) { gfxSaved = {}; }
@@ -320,6 +321,7 @@ function scatter(n, o) {
 }
 
 /* ---------- trees ---------- */
+let treeSet = null;   // kept so the Ultra nature pack can swap nearby trees for birches
 {
   const pts = scatter(Q.trees, { minP: 7, maxR: 92, maxH: 7 });
   const trunkG = new THREE.CylinderGeometry(.18, .28, 2.4, 6).translate(0, 1.2, 0);
@@ -328,9 +330,9 @@ function scatter(n, o) {
   const trunk = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: 0x6b4a2e, flatShading: true }), pts.length);
   const can1 = new THREE.InstancedMesh(can1G, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), pts.length);
   const can2 = new THREE.InstancedMesh(can2G, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), pts.length);
-  const c = new THREE.Color();
+  const c = new THREE.Color(), treeScales = [];
   pts.forEach((p, i) => {
-    const s = rr(.8, 1.5);
+    const s = rr(.8, 1.5); treeScales.push(s);
     dummy.position.set(p.x, p.y - .1, p.z); dummy.rotation.set(0, rr(0, 6.28), 0); dummy.scale.setScalar(s); dummy.updateMatrix();
     trunk.setMatrixAt(i, dummy.matrix); can1.setMatrixAt(i, dummy.matrix); can2.setMatrixAt(i, dummy.matrix);
     c.setHSL(rr(.25, .33), rr(.45, .6), rr(.3, .42));
@@ -338,23 +340,273 @@ function scatter(n, o) {
     colliders.push({ x: p.x, z: p.z, r: .35 * s });
   });
   for (const m of [trunk, can1, can2]) { m.castShadow = true; m.receiveShadow = false; scene.add(m); }
+  treeSet = { pts, scales: treeScales, meshes: [trunk, can1, can2] };
 }
 
-/* ---------- grass, flowers, rocks ---------- */
+/* ---------- realistic grass: curved tapered blades grown in tufts ----------
+   Tufts are built in 16 m cells around the player (denser than the old spikes), fade out at the edge of the view,
+   sway in a travelling wind and shade from dark roots to bright tips. Quality: Q.grassD (density) + Q.grassDist (range). */
+function buildTuftData(blades) {
+  const pos = [], col = [], nor = [], idx = [];
+  const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const ROOT = [.09, .20, .05], MID = [.33, .56, .12], TIP = [.75, .86, .36];   // sRGB-ish, converted below
+  const lin = (c) => c.map(v => Math.pow(v, 2.2));
+  const ROWS = [0, .3, .62, .88];
+  for (let b = 0; b < blades; b++) {
+    const a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * .27;
+    const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
+    const yaw = Math.random() * 6.2832, rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);   // right / forward
+    const h = .30 + Math.random() * .32, w = .026 + Math.random() * .026, bend = .10 + Math.random() * .38;
+    const shade = .82 + Math.random() * .3;
+    // soft, upward-leaning normal so grass takes the same light as the ground instead of looking like flat paper
+    let nx = fx * .35, ny = .9, nz = fz * .35; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+    const base = pos.length / 3;
+    const put = (t, wd) => {
+      const y = h * t, f = bend * h * t * t, cx = ox + fx * f, cz = oz + fz * f;
+      const c = lin((t < .5 ? lerp(ROOT, MID, t / .5) : lerp(MID, TIP, (t - .5) / .5)).map(v => Math.min(1, v * shade)));
+      for (const sgn of wd ? [-1, 1] : [0]) { pos.push(cx + rx * wd * sgn, y, cz + rz * wd * sgn); col.push(c[0], c[1], c[2]); nor.push(nx, ny, nz); }
+    };
+    ROWS.forEach(t => put(t, w * (1 - t * .8)));
+    put(1, 0);
+    for (let i = 0; i < ROWS.length - 1; i++) { const p = base + i * 2; idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); }
+    const last = base + (ROWS.length - 1) * 2; idx.push(last, last + 1, last + 2);
+  }
+  return { pos, col, nor, idx };
+}
+
+const GrassField = (function () {
+  const CELL = 16, cells = new Map(), tmpC = new THREE.Color(), d = new THREE.Object3D();
+  const td = buildTuftData(8), geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(td.pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(td.col, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(td.nor, 3));
+  geo.setIndex(td.idx);
+  const U = { uWind: { value: 0 }, uPlayer: { value: new THREE.Vector3(START.x, 0, START.z) }, uFar: { value: Q.grassDist } };
+  // wind + distance fade, shared by every grass material (hRef = height at which a blade is fully "loose")
+  function patch(mat, hRef, noFlip) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = U.uWind; sh.uniforms.uPlayer = U.uPlayer; sh.uniforms.uFar = U.uFar;
+      sh.vertexShader = 'uniform float uWind;\nuniform vec3 uPlayer;\nuniform float uFar;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+         vec3 gIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+         float gSc = max(length(vec3(instanceMatrix[0][0], instanceMatrix[0][1], instanceMatrix[0][2])), 0.0001);
+         float gCs = instanceMatrix[0][0] / gSc;
+         float gSn = -instanceMatrix[0][2] / gSc;
+         float gH = clamp(transformed.y / ${hRef.toFixed(2)}, 0.0, 1.0);
+         float gBend = gH * gH;
+         float gGust = 0.5 + 0.5 * sin(dot(gIp.xz, vec2(0.05, 0.032)) + uWind * 0.85);
+         vec2 gW = vec2(0.30 + 0.75 * gGust + 0.28 * sin(uWind * 1.9 + gIp.x * 0.37 + gIp.z * 0.21),
+                        0.22 * gGust + 0.18 * cos(uWind * 1.45 + gIp.z * 0.31 + gIp.x * 0.17)) * gBend * 0.42;
+         transformed.x += (gCs * gW.x - gSn * gW.y) / gSc;
+         transformed.z += (gSn * gW.x + gCs * gW.y) / gSc;
+         float gD = distance(gIp.xz, uPlayer.xz);
+         transformed *= 1.0 - smoothstep(uFar - 9.0, uFar, gD);`);
+      // procedural tufts keep the same soft light on both faces of a blade (three.js would flip the normal on the back side)
+      if (noFlip) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/, ''));
+    };
+  }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: new THREE.Color(0x0b1706) });
+  patch(mat, .62, true);
+  const procedural = [{ geo, mat, w: 1, scale: 1 }];
+  let variants = procedural;
+
+  function accept(x, z) {
+    if (Math.hypot(x, z) > 90) return null;
+    const dp = distToPath(x, z); if (dp < 2.6) return null;
+    const h = terrainH(x, z, dp); if (h < -0.2 || h > 7) return null;
+    if (Math.hypot(x - OBS.x, z - OBS.z) < 8 || Math.hypot(x - START.x, z - START.z) < 7.5 || Math.hypot(x - CASTLE.x, z - CASTLE.z) < 21) return null;
+    return h;
+  }
+  function buildCell(ix, iz) {
+    const key = ix + ',' + iz, x0 = ix * CELL, z0 = iz * CELL, kit = variants !== procedural;
+    const want = Math.round((kit ? Q.kitD : Q.grassD) * CELL * CELL), pts = [];
+    for (let t = 0; t < want * 3 && pts.length < want; t++) {
+      const x = x0 + Math.random() * CELL, z = z0 + Math.random() * CELL;
+      const patchy = .55 + .45 * Math.sin(x * .21 + z * .13) * Math.cos(z * .17 - x * .09);   // natural thicker / thinner patches
+      if (Math.random() > patchy) continue;
+      const h = accept(x, z); if (h === null) continue;
+      pts.push([x, h, z]);
+    }
+    if (!pts.length) { cells.set(key, null); return; }
+    const totalW = variants.reduce((a, v) => a + v.w, 0), groups = variants.map(() => []);
+    pts.forEach(pt => { let r = Math.random() * totalW, k = 0; while (k < variants.length - 1 && r > variants[k].w) { r -= variants[k].w; k++; } groups[k].push(pt); });
+    const meshes = [];
+    groups.forEach((g, k) => {
+      if (!g.length) return;
+      const v = variants[k], mesh = new THREE.InstancedMesh(v.geo, v.mat, g.length);
+      g.forEach(([x, h, z], i) => {
+        const s = (.8 + Math.random() * .6) * (v.scale || 1);
+        d.position.set(x, h - .02, z); d.rotation.set(0, Math.random() * 6.2832, 0); d.scale.set(s, s * (.8 + Math.random() * .45), s); d.updateMatrix();
+        mesh.setMatrixAt(i, d.matrix);
+        const dry = clamp(.5 + .5 * Math.sin(x * .045 + 1.3) * Math.cos(z * .05 - .7) + (Math.random() - .5) * .35, 0, 1), br = .85 + Math.random() * .4;
+        mesh.setColorAt(i, tmpC.setRGB(br * (1 + .32 * dry), br * (1 - .06 * dry), br * (1 - .32 * dry)));
+      });
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;   // we cull cells ourselves (below)
+      scene.add(mesh); meshes.push(mesh);
+    });
+    cells.set(key, { meshes, cx: x0 + CELL / 2, cz: z0 + CELL / 2 });
+  }
+  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sph = new THREE.Sphere();
+  function ensure(px, pz, maxBuild) {
+    const R = Q.grassDist + CELL, i0 = Math.floor((px - R) / CELL), i1 = Math.floor((px + R) / CELL), j0 = Math.floor((pz - R) / CELL), j1 = Math.floor((pz + R) / CELL), need = [];
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      if (cells.has(i + ',' + j)) continue;
+      const dx = (i + .5) * CELL - px, dz = (j + .5) * CELL - pz, dd = Math.hypot(dx, dz);
+      if (dd < R) need.push([dd, i, j]);
+    }
+    need.sort((a, b) => a[0] - b[0]);
+    for (let k = 0; k < Math.min(maxBuild, need.length); k++) buildCell(need[k][1], need[k][2]);
+  }
+  const setVis = (c, v) => { for (const m of c.meshes) m.visible = v; };
+  function reset() { cells.forEach(c => { if (c) for (const m of c.meshes) { scene.remove(m); m.dispose(); } }); cells.clear(); ensure(player.pos.x, player.pos.z, 400); }
+  ensure(START.x, START.z, 400);   // grass around the starting area is ready before the first frame
+  return {
+    patch, reset,
+    setVariants(list) { variants = list && list.length ? list : procedural; reset(); },
+    update(dt) {
+      if (Q.wind) U.uWind.value += dt;
+      U.uFar.value = Q.grassDist;
+      const px = player.pos.x, pz = player.pos.z;
+      U.uPlayer.value.set(px, 0, pz);
+      if (inside) { cells.forEach(c => { if (c) setVis(c, false); }); return; }
+      ensure(px, pz, 2);
+      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
+      const lim = Q.grassDist + CELL;
+      cells.forEach(c => {
+        if (!c) return;
+        const dx = c.cx - px, dz = c.cz - pz;
+        if (dx * dx + dz * dz > lim * lim) { setVis(c, false); return; }
+        sph.center.set(c.cx, player.pos.y, c.cz); sph.radius = CELL * .8 + 3;
+        setVis(c, frustum.intersectsSphere(sph));
+      });
+    }
+  };
+})();
+
+/* =====================================================================
+   ULTRA NATURE PACK  (textured grass clumps + birch trees, loaded only on Ultra)
+   models/nature_ultra.glb  -  "Birch Tree Nature Scene" by Jack Bronswijk, CC BY 4.0
+   Grass clumps replace the procedural tufts. Birches replace only the trees near / in front of you
+   (about 33k triangles each); far trees stay as the cheap originals.
+   ===================================================================== */
+const Nature = (function () {
+  const KIT_SCALE = 2.0, BIRCH_SCALE = 1.8, NEAR = 54, FAR = 64, CAP = 22;
+  const GRASS_WEIGHTS = [236, 231, 225, 135, 19, 18, 16, 15];   // how common each clump shape was in the original scene
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), m4 = new THREE.Matrix4(), dd = new THREE.Object3D(), tc = new THREE.Color();
+  let gltf = null, loading = false, failed = false, active = false, kit = null, birch = [], origM = [], isBirch = null, timer = 0;
+
+  function prepare(g) {
+    const get = (n) => { const o = g.scene.getObjectByName(n); return o && o.isMesh ? o : null; };
+    const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    // --- grass clumps ---
+    const g0 = get('grass0');
+    if (g0 && g0.material.map) {
+      g0.material.map.anisotropy = aniso;
+      const gm = new THREE.MeshLambertMaterial({ map: g0.material.map, alphaTest: .5, side: THREE.DoubleSide, emissive: new THREE.Color(0x0c1a07), alphaToCoverage: true });
+      GrassField.patch(gm, .30, false);
+      kit = [];
+      GRASS_WEIGHTS.forEach((w, i) => { const m = get('grass' + i); if (m) kit.push({ geo: m.geometry, mat: gm, w, scale: KIT_SCALE }); });
+    }
+    // --- birch trees: variant 1 and 2, each a bark mesh + a leaf mesh ---
+    const env = getEnv();
+    for (const name of ['birch1', 'birch2']) {
+      const bark = get(name + '_bark'), leaf = get(name + '_leaf');
+      if (!bark || !leaf) continue;
+      if (bark.material.map) bark.material.map.anisotropy = aniso;
+      if (leaf.material.map) leaf.material.map.anisotropy = aniso;
+      const bm = new THREE.MeshStandardMaterial({ map: bark.material.map, normalMap: bark.material.normalMap, roughness: .85, metalness: 0, envMap: env, envMapIntensity: .6 });
+      const lm = new THREE.MeshStandardMaterial({ map: leaf.material.map, alphaTest: .5, side: THREE.DoubleSide, roughness: .8, metalness: 0, envMap: env, envMapIntensity: .7, alphaToCoverage: true });
+      const mk = (geo, mat) => { const im = new THREE.InstancedMesh(geo, mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; im.visible = false; scene.add(im); return im; };
+      birch.push({ bark: mk(bark.geometry, bm), leaf: mk(leaf.geometry, lm) });
+    }
+  }
+
+  function setBirchVisible(v) { for (const b of birch) { b.bark.visible = v; b.leaf.visible = v; } }
+  function restoreTree(i) { for (const m of treeSet.meshes) { m.setMatrixAt(i, origM[i]); m.instanceMatrix.needsUpdate = true; } }
+  function hideTree(i) { for (const m of treeSet.meshes) { m.setMatrixAt(i, ZERO); m.instanceMatrix.needsUpdate = true; } }
+
+  function pickBirches() {
+    const ts = treeSet, N = ts.pts.length, px = player.pos.x, pz = player.pos.z;
+    const dir = new THREE.Vector3(); camera.getWorldDirection(dir); const dl = Math.hypot(dir.x, dir.z) || 1, fx = dir.x / dl, fz = dir.z / dl;
+    const cand = [];
+    for (let i = 0; i < N; i++) {
+      const p = ts.pts[i], dx = p.x - px, dz = p.z - pz, d2 = dx * dx + dz * dz, lim = isBirch[i] ? FAR : NEAR;
+      if (d2 > lim * lim) continue;
+      const dist = Math.sqrt(d2);
+      if (dist > 14 && (dx * fx + dz * fz) < -.3 * dist) continue;   // behind us: keep the cheap tree
+      cand.push([dist, i]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    const now = new Uint8Array(N), counts = new Array(birch.length).fill(0);
+    for (const [, i] of cand) {
+      const v = i % birch.length, slot = counts[v];
+      if (slot >= CAP) continue;
+      counts[v]++; now[i] = 1;
+      const p = ts.pts[i], s = ts.scales[i] * BIRCH_SCALE;
+      dd.position.set(p.x, p.y - .08, p.z); dd.rotation.set(0, (i * 2.399) % 6.2832, 0); dd.scale.setScalar(s); dd.updateMatrix();
+      const b = birch[v];
+      b.bark.setMatrixAt(slot, dd.matrix); b.leaf.setMatrixAt(slot, dd.matrix);
+      const t = .88 + ((i * 37) % 17) / 17 * .3; b.leaf.setColorAt(slot, tc.setRGB(t, t * (1 + ((i * 13) % 7) / 40), t * .92));
+    }
+    birch.forEach((b, v) => {
+      b.bark.count = b.leaf.count = counts[v];
+      b.bark.instanceMatrix.needsUpdate = b.leaf.instanceMatrix.needsUpdate = true;
+      if (b.leaf.instanceColor) b.leaf.instanceColor.needsUpdate = true;
+    });
+    for (let i = 0; i < N; i++) { if (now[i] && !isBirch[i]) hideTree(i); else if (!now[i] && isBirch[i]) restoreTree(i); }
+    isBirch = now;
+  }
+
+  function activate() {
+    if (active || !gltf || !treeSet) return false;
+    active = true;
+    if (!origM.length) treeSet.pts.forEach((_, i) => { treeSet.meshes[0].getMatrixAt(i, m4); origM[i] = m4.clone(); });
+    isBirch = new Uint8Array(treeSet.pts.length);
+    setBirchVisible(true); timer = 99;
+    if (kit && kit.length) { GrassField.setVariants(kit); return true; }
+    return false;
+  }
+  function deactivate() {
+    if (!active) return false;
+    active = false;
+    if (isBirch) for (let i = 0; i < isBirch.length; i++) if (isBirch[i]) restoreTree(i);
+    isBirch = null; birch.forEach(b => { b.bark.count = b.leaf.count = 0; }); setBirchVisible(false);
+    GrassField.setVariants(null); return true;
+  }
+  function load() {
+    loading = true;
+    if (started) toast('Loading Ultra nature pack (textured grass + birch trees)…', 3000);
+    new GLTFLoader().load(NATURE_URL, (g) => {
+      try { prepare(g); gltf = g; } catch (e) { failed = true; console.warn('Nature pack failed', e); }
+      loading = false;
+      if (Q.kit && !failed) { const did = activate(); if (started) toast('Ultra nature pack ready.', 2500); return did; }
+    }, undefined, (err) => { failed = true; loading = false; console.warn('Nature pack not found at ' + NATURE_URL + ' - using the standard grass and trees.', err); });
+  }
+  return {
+    // call after the quality preset changes; returns true if it already rebuilt the grass
+    sync() {
+      const want = !!Q.kit && !!treeSet && !failed;
+      if (want && !gltf) { if (!loading) load(); return false; }
+      return want ? activate() : deactivate();
+    },
+    update(dt) {
+      if (!active) return;
+      if (inside) { setBirchVisible(false); return; }
+      setBirchVisible(true);
+      timer += dt; if (timer < .3) return; timer = 0;
+      pickBirches();
+    }
+  };
+})();
+setTimeout(() => Nature.sync(), 0);   // after the whole script has initialised; only does anything when the saved quality is Ultra
+
+/* ---------- flowers, rocks ---------- */
 {
-  const gp = scatter(Q.grass, { minP: 2.8, maxR: 90, minH: -0.2, maxH: 7, obsR: 8 });
-  const grass = new THREE.InstancedMesh(new THREE.ConeGeometry(.09, .6, 4).translate(0, .3, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), gp.length);
-  const c = new THREE.Color();
-  gp.forEach((p, i) => {
-    dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(rr(-.25, .25), rr(0, 6.28), rr(-.25, .25));
-    const s = rr(.6, 1.6); dummy.scale.set(s, s * rr(.8, 1.4), s); dummy.updateMatrix();
-    grass.setMatrixAt(i, dummy.matrix);
-    c.setHSL(rr(.22, .3), rr(.5, .65), rr(.3, .5)); grass.setColorAt(i, c);
-  });
-  scene.add(grass);
+  const c = new THREE.Color();   // (grass itself now lives in GrassField above)
 
   const fp = scatter(Q.flowers, { minP: 3, maxP: 34, maxR: 90, minH: -0.1, maxH: 6, obsR: 8 });
-  const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.11, 0).translate(0, .42, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), fp.length);
+  const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.11, 0).translate(0, .66, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), fp.length);
   const palette = [0xffffff, 0xffffff, 0xffffff, 0xf7e26b, 0xf5a3c7];
   fp.forEach((p, i) => {
     dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(rr(.8, 1.4)); dummy.updateMatrix();
@@ -1886,21 +2138,6 @@ function drawBigMap() {
    ATMOSPHERE  (grass wind, floating aether motes, butterflies)
    ===================================================================== */
 const windU = { value: 0 };
-try {   // grass sways in the wind
-  scene.traverse(o => {
-    if (!o.isInstancedMesh || !o.geometry || o.geometry.type !== 'ConeGeometry' || Math.abs(o.geometry.parameters.radius - .09) > 1e-4) return;
-    o.material.onBeforeCompile = (sh) => {
-      sh.uniforms.uWind = windU;
-      sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-        `#include <begin_vertex>
-         vec3 ip = vec3(instanceMatrix[3][0], 0., instanceMatrix[3][2]);
-         float sw = transformed.y;
-         transformed.x += (sin(uWind * 1.7 + ip.x * .35 + ip.z * .22) + .4 * sin(uWind * 3.1 + ip.z * .6)) * sw * .32;
-         transformed.z += cos(uWind * 1.4 + ip.z * .3 + ip.x * .15) * sw * .22;`);
-    };
-    o.material.needsUpdate = true;
-  });
-} catch (err) { console.warn('grass wind skipped', err); }
 
 // floating aether motes that drift around the player
 const MOTE_N = 260, MOTE_R = 30;   // max; the active number comes from the graphics setting
@@ -2051,14 +2288,14 @@ function applyGfxLive() {
     <label>Grass wind <input type="checkbox" id="gfxWind"></label>
     <label>Aether motes &amp; butterflies <input type="checkbox" id="gfxFx"></label>
     <div class="row"><button id="gfxClose">Close</button><button id="gfxRestart" style="display:none">Restart to apply density</button></div>
-    <small>Shadows, resolution, view distance, wind and particles change instantly. Grass, tree, rock and anti-aliasing quality are built when the game starts, so they apply after a restart (progress resets).</small>
+    <small>Shadows, resolution, view distance, wind and particles change instantly. Grass changes instantly. Tree, flower, rock and anti-aliasing quality are built when the game starts, so they apply after a restart (progress resets).</small>
   </div>`;
   document.body.appendChild(back);
 
   const stop = (e) => { e.stopPropagation(); };
   for (const el of [btn, back]) { el.addEventListener('pointerdown', stop); el.addEventListener('touchstart', stop, { passive: true }); }
   const info = $('gfxInfo'), shadowCb = $('gfxShadow'), windCb = $('gfxWind'), fxCb = $('gfxFx'), restart = $('gfxRestart');
-  const desc = { low: 'Fastest. No shadows, short view distance, no particles.', medium: 'Balanced (good for most phones).', high: 'Full detail with soft shadows.', ultra: 'Maximum: sharp shadows, dense nature, most particles. Needs a strong device.' };
+  const desc = { low: 'Fastest. No shadows, short view distance, no particles.', medium: 'Balanced (good for most phones).', high: 'Full detail with soft shadows.', ultra: 'Maximum: sharp shadows, photoreal birch trees and textured grass (6 MB download), most particles. Needs a strong device.' };
   let needsRestart = false;
   const save = () => { try { localStorage.setItem('aetheria_gfx', JSON.stringify({ preset: gfxName, shadowOn: Q.shadowOn, wind: Q.wind, fx: Q.motes > 0 || Q.fly > 0 })); } catch (e) {} };
   const sync = () => {
@@ -2068,8 +2305,8 @@ function applyGfxLive() {
   };
   back.querySelectorAll('#gfxPresets button').forEach(b => b.addEventListener('click', () => {
     const p = b.dataset.p;
-    needsRestart = ['grass', 'flowers', 'trees', 'rocks', 'aa'].some(k => GFX_PRESETS[p][k] !== startQ[k]);
-    gfxName = p; Object.assign(Q, GFX_PRESETS[p]); applyGfxLive(); save(); sync();
+    needsRestart = ['flowers', 'trees', 'rocks', 'aa'].some(k => GFX_PRESETS[p][k] !== startQ[k]);
+    gfxName = p; Object.assign(Q, GFX_PRESETS[p]); applyGfxLive(); if (!Nature.sync()) GrassField.reset(); save(); sync();
   }));
   shadowCb.addEventListener('change', () => { Q.shadowOn = shadowCb.checked; applyGfxLive(); save(); });
   windCb.addEventListener('change', () => { Q.wind = windCb.checked; save(); });
@@ -2158,7 +2395,7 @@ function tick(now) {
   if (started) updateCombat(dt);
   updatePlayer(dt);
   updateCamera(dt);
-  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } try { updateAtmosphere(dt); } catch (er) { /* never block rendering */ } try { updateAudio(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
+  if (started) { updateEnemies(dt); try { updateEnemyAnims(dt); } catch (er) { /* never block rendering */ } try { updateAtmosphere(dt); } catch (er) { /* never block rendering */ } try { updateAudio(dt); } catch (er) { /* never block rendering */ } try { GrassField.update(dt); } catch (er) { /* never block rendering */ } try { Nature.update(dt); } catch (er) { /* never block rendering */ } updateFx(dt); updateCombatUI(dt); }
 
   sky.position.copy(camera.position);
   sun.position.copy(player.pos).addScaledVector(sunDir, 80);
