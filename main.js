@@ -1191,7 +1191,7 @@ try {
       cc[i * 3] = tc.r; cc[i * 3 + 1] = tc.g; cc[i * 3 + 2] = tc.b;
     }
     cg.setAttribute('color', new THREE.BufferAttribute(cc, 3));
-    scene.add(new THREE.Mesh(cg, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    // cliff hidden so the mountain can be seen
   }
 
   // waterfall: a ribbon that follows the cliff face
@@ -1213,9 +1213,9 @@ try {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
-    scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: waterfallTex, transparent: true, opacity: .92, side: THREE.DoubleSide })));
+    // waterfall hidden with the cliff
     const foam = new THREE.Mesh(new THREE.CircleGeometry(14, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5 }));
-    foam.position.set(8, WATER_Y + .05, zEnd + 3); scene.add(foam);
+    foam.position.set(8, WATER_Y + .05, zEnd + 3);
   }
 
   // hill town: round towers with spires and onion domes, round houses with domed roofs (merged into one mesh)
@@ -1250,7 +1250,7 @@ try {
       add(new THREE.SphereGeometry(r * 1.08, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .6, 1).translate(x, y0 + hh, z), roofC[(rand() * roofC.length) | 0]);
     }
     const merged = mergeGeometries(parts, false);
-    if (merged) scene.add(new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    // hill town hidden with the cliff (merged is not added to the scene)
   }
 
   // windmills removed; use up the same random numbers so the rest of the world stays where it was
@@ -1746,7 +1746,7 @@ function setupCastleDoor(root, holder, s) {
 }
 
 /* ---------- distant mountain (behind the castle and hill town) ---------- */
-const MOUNTAIN = { x: 30, z: -540, width: 460, height: 160, y: -20 };   // tweak these to move or resize it
+const MOUNTAIN = { x: 30, z: -480, width: 460, height: 170, y: -20 };   // tweak these to move or resize it
 new GLTFLoader().load(MOUNTAIN_URL,
   (gltf) => {
     const root = gltf.scene; root.updateMatrixWorld(true);
