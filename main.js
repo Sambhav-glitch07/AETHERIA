@@ -409,10 +409,12 @@ function terrainH(x, z, dp = distToPath(x, z)) {
   h = h * mc + .05 * (1 - mc);                              // flat ground under the castle
   return h;
 }
+let castleRamp = null;   // set when the castle model loads: lets you walk up the ramp to the door
 function groundAt(x, z) {
   if (inside) return 0;
   let h = terrainH(x, z);
   if (Math.hypot(x - OBS.x, z - OBS.z) < 8) h = Math.max(h, 0.12);
+  if (castleRamp) { const r = castleRamp(x, z); if (r > h) h = r; }
   return h;
 }
 function pathFrame(t) {
@@ -1353,69 +1355,211 @@ const shards = [];
   }
 }
 
-// ----- castle great hall -----
+// ----- castle great hall: vaulted nave, stained glass, chandeliers, arched doors -----
 const hall = { crystal: null, orbit: [], beam: null, light: null, awakened: false };
-function stoneBox(w, h, d, scale = 3) {
-  const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv;
-  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) { const i = f * 4 + v; uv.setXY(i, uv.getX(i) * dims[f][0] / scale, uv.getY(i) * dims[f][1] / scale); }
-  return g;
+const script = { active: false, tx: 0, tz: 0, speed: 3.2, done: null };   // scripted walking (door cutscenes)
+const cine = { lock: false, phase: '', t: 0, guard: 0 };
+const doors = { open: 0, target: 0, L: null, R: null };                    // the great doors inside the hall
+const exDoor = { ready: false, open: 0, target: 0, L: null, R: null, stepX: 0, stepZ: 0, doorX: 0, doorZ: 0, inZ: 0 };   // the real castle door (split out of the model)
+function animDoor(d, dt) {
+  if (!d.L) return;
+  d.open += clamp(d.target - d.open, -dt / 1.3, dt / 1.3);
+  const e = d.open * d.open * (3 - 2 * d.open) * 1.75;
+  d.L.rotation.y = -e; d.R.rotation.y = e;
 }
 {
   const put = (o, x, y, z) => { o.position.set(IN.x + x, y, IN.z + z); scene.add(o); return o; };
-  const solid = (w, h, d, x, y, z, mat = stoneMat) => put(new THREE.Mesh(stoneBox(w, h, d), mat), x, y, z);
-  const gold = new THREE.MeshLambertMaterial({ color: 0xc9a24a });
+  const lam = (o) => new THREE.MeshLambertMaterial(o);
+  const basicFog = (o) => new THREE.MeshBasicMaterial(Object.assign({ fog: false }, o));
 
-  solid(26, .6, 48, 0, -.3, 0);                     // floor
-  solid(26, 1, 48, 0, 15.5, 0);                     // ceiling
-  solid(26, 15, 1, 0, 7.5, -22.5);                  // north wall
-  solid(1, 15, 46, -12.5, 7.5, 0); solid(1, 15, 46, 12.5, 7.5, 0);
-  solid(9.5, 15, 1, -8.25, 7.5, 22.5); solid(9.5, 15, 1, 8.25, 7.5, 22.5); solid(7, 5, 1, 0, 12.5, 22.5);   // south wall with a doorway
+  // ----- textures -----
+  const marble = canvasTex(256, 256, (g, w, h) => {
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      const light = (r + c) % 2; g.fillStyle = light ? '#d8cfbb' : '#4a5563'; g.fillRect(c * 64, r * 64, 64, 64);
+      for (let k = 0; k < 7; k++) {
+        g.strokeStyle = light ? `rgba(120,105,85,${rr(.06, .18)})` : `rgba(210,220,235,${rr(.05, .14)})`; g.lineWidth = rr(.6, 1.6);
+        const x = c * 64 + rr(0, 64), y = r * 64 + rr(0, 64); g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + rr(-30, 30), y + rr(-20, 20), x + rr(-30, 30), y + rr(-30, 30), x + rr(-30, 30), y + rr(-30, 30)); g.stroke();
+      }
+    }
+    g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 2;
+    for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, h); g.stroke(); g.beginPath(); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke(); }
+  }, true);
+  marble.repeat.set(4, 7.33);
+  const carpetTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#6e1a27'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d9b865'; g.lineWidth = 6; g.strokeRect(5, -3, w - 10, h + 6); g.lineWidth = 2; g.strokeRect(16, -3, w - 32, h + 6);
+    g.fillStyle = 'rgba(217,184,101,.85)';
+    for (let y = 0; y < h; y += 32) { g.beginPath(); g.moveTo(w / 2, y + 4); g.lineTo(w / 2 + 14, y + 16); g.lineTo(w / 2, y + 28); g.lineTo(w / 2 - 14, y + 16); g.closePath(); g.fill(); }
+  }, true);
+  carpetTex.repeat.set(1, 10);
+  const ceilTex = canvasTex(512, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#10183a'); gr.addColorStop(1, '#1d2a5a'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 170; i++) { g.fillStyle = `rgba(255,${(210 + rr(0, 40)) | 0},${(120 + rr(0, 60)) | 0},${rr(.5, 1)})`; g.beginPath(); g.arc(rr(0, w), rr(0, h), rr(.8, 2.6), 0, 6.283); g.fill(); }
+  }, true);
+  ceilTex.repeat.set(1, 2);
+  const doorTex = canvasTex(256, 512, (g, w, h) => {
+    g.fillStyle = '#5a3a22'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 32) {
+      g.fillStyle = `rgba(0,0,0,${rr(.12, .3)})`; g.fillRect(x, 0, 3, h);
+      for (let k = 0; k < 14; k++) { g.fillStyle = `rgba(${rand() > .5 ? '255,220,170' : '20,10,0'},${rr(.04, .12)})`; g.fillRect(x + rr(2, 28), rr(0, h), rr(1, 3), rr(20, 90)); }
+    }
+    for (const y of [90, 260, 430]) { g.fillStyle = '#2a2d35'; g.fillRect(0, y, w, 26); g.fillStyle = '#7e8795'; for (let x = 12; x < w; x += 36) { g.beginPath(); g.arc(x, y + 13, 4, 0, 6.283); g.fill(); } }
+  });
+  const colTex = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#cfc6b1'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 16) { g.fillStyle = 'rgba(80,70,55,.18)'; g.fillRect(x, 0, 3, h); }
+    g.fillStyle = 'rgba(60,50,40,.35)'; g.fillRect(0, h - 4, w, 4);
+    for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(70,110,80,${rr(.05, .16)})`; g.fillRect(rr(0, w), rr(0, h), rr(3, 12), rr(5, 30)); }
+  }, true);
+  const stained = (w, h, rose) => canvasTex(w, h, (g) => {
+    const hues = [8, 40, 210, 280, 130, 350], cell = rose ? 28 : 26;
+    g.fillStyle = '#10131c'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += cell) for (let x = 0; x < w; x += cell) { g.fillStyle = `hsl(${hues[(rand() * hues.length) | 0]},${rr(60, 85)}%,${rr(36, 58)}%)`; g.fillRect(x + 2, y + 2, cell - 4, cell - 4); }
+    g.strokeStyle = 'rgba(10,12,18,.9)'; g.lineWidth = 3;
+    for (let x = 0; x <= w; x += cell) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    for (let y = 0; y <= h; y += cell) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    if (rose) { g.lineWidth = 4; for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(w / 2 + Math.cos(k * .785) * w, h / 2 + Math.sin(k * .785) * h); g.stroke(); } for (const r of [.18, .34, .5]) { g.beginPath(); g.arc(w / 2, h / 2, r * w, 0, 6.283); g.stroke(); } }
+  });
+  const runeTex = canvasTex(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h); g.strokeStyle = 'rgba(140,240,255,.95)'; g.lineWidth = 3;
+    for (const r of [118, 96, 62]) { g.beginPath(); g.arc(128, 128, r, 0, 6.283); g.stroke(); }
+    for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283, c = Math.cos(a), s = Math.sin(a); g.beginPath(); g.moveTo(128 + c * 100, 128 + s * 100); g.lineTo(128 + c * 112, 128 + s * 112); g.stroke(); if (i % 2) { g.beginPath(); g.moveTo(128 + c * 70, 128 + s * 70); g.lineTo(128 + c * 90, 128 + s * 90 + rr(-4, 4)); g.stroke(); } }
+    g.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283 - 1.5708; g.lineTo(128 + Math.cos(a) * 58, 128 + Math.sin(a) * 58); } g.closePath(); g.stroke();
+  });
+  const skyTex = canvasTex(64, 256, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#3f8fe0'); gr.addColorStop(.7, '#bfe0f5'); gr.addColorStop(1, '#e8f3f8'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
 
-  const daylight = new THREE.Mesh(new THREE.PlaneGeometry(7, 10), new THREE.MeshBasicMaterial({ color: 0xdfeeff, side: THREE.DoubleSide, fog: false }));
-  daylight.rotation.y = Math.PI; put(daylight, 0, 5, 23.4);
-  put(new THREE.Mesh(new THREE.PlaneGeometry(5, 9), new THREE.MeshBasicMaterial({ color: 0xbfe3ff, fog: false })), 0, 8.5, -21.9);
+  const colMat = lam({ map: colTex }), floorMat = lam({ map: marble }), carpetMat = lam({ map: carpetTex }), goldMat = lam({ color: 0xc9a24a, emissive: 0x3a2a08 });
+  const ceilMat = new THREE.MeshLambertMaterial({ map: ceilTex, side: THREE.BackSide, emissive: 0xffffff, emissiveMap: ceilTex, emissiveIntensity: .35 });
+  const doorMat = lam({ map: doorTex, side: THREE.DoubleSide }), woodMat = lam({ color: 0x5a4030 });
 
-  // carpet
-  put(new THREE.Mesh(new THREE.PlaneGeometry(5, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x7a1f2b })), 0, .02, 0);
-  for (const sx of [-1, 1]) put(new THREE.Mesh(new THREE.PlaneGeometry(.22, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd9b865 })), sx * 2.4, .03, 0);
+  // ----- shapes -----
+  const dShape = (hw, hs) => { const s = new THREE.Shape(); s.moveTo(-hw, 0); s.lineTo(hw, 0); s.lineTo(hw, hs); s.absarc(0, hs, hw, 0, Math.PI, false); s.closePath(); return s; };
+  const archPath = (cx, y0, w, hs) => { const p = new THREE.Path(); p.moveTo(cx - w / 2, y0); p.lineTo(cx + w / 2, y0); p.lineTo(cx + w / 2, y0 + hs); p.absarc(cx, y0 + hs, w / 2, 0, Math.PI, false); p.closePath(); return p; };
+  const ext = (shape, depth) => scaleUV(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 }), .22);
+  const archGlass = (w, hs) => {
+    const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w / 2, hs); s.absarc(0, hs, w / 2, 0, Math.PI, false); s.closePath();
+    const g = new THREE.ShapeGeometry(s, 16), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + w / 2) / w, p.getY(i) / (hs + w / 2));
+    return g;
+  };
+  const mesh = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(IN.x + x, y, IN.z + z); scene.add(o); return o; };
 
-  // pillars + torches
-  const shaftG = new THREE.CylinderGeometry(.8, .95, 15, 10);
-  const torchBase = new THREE.MeshLambertMaterial({ color: 0x2b2118 });
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffa640 });
-  const sprMat = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa24a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .9 });
-  for (const sx of [-1, 1]) for (const z of [-16, -8, 0, 8, 16]) {
-    put(new THREE.Mesh(shaftG, stoneMat), sx * 8.5, 7.5, z);
-    put(new THREE.Mesh(new THREE.BoxGeometry(2.1, .6, 2.1), stoneMat), sx * 8.5, .3, z);
-    interiorColliders.push({ x: IN.x + sx * 8.5, z: IN.z + z, r: .95 });
-    put(new THREE.Mesh(new THREE.BoxGeometry(.25, .9, .25), torchBase), sx * 7.55, 4.1, z);
-    put(new THREE.Mesh(new THREE.ConeGeometry(.22, .55, 6), flameMat), sx * 7.55, 4.85, z);
-    const sp = new THREE.Sprite(sprMat); sp.scale.set(3.2, 3.2, 1); put(sp, sx * 7.55, 4.9, z);
+  // floor, carpet, rune circle
+  mesh(new THREE.PlaneGeometry(24, 44).rotateX(-Math.PI / 2), floorMat, 0, 0, 0);
+  mesh(new THREE.PlaneGeometry(5, 40).rotateX(-Math.PI / 2), carpetMat, 0, .02, 0);
+  mesh(new THREE.PlaneGeometry(7.4, 7.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: runeTex, transparent: true, opacity: .7, depthWrite: false, blending: THREE.AdditiveBlending }), 0, .04, -6);
+
+  // side walls with tall arched windows
+  const glassTex = [stained(128, 256, false), stained(128, 256, false), stained(128, 256, false)];
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: .07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(46, 0); sh.lineTo(46, 9); sh.lineTo(0, 9); sh.closePath();
+    for (const zc of [-12, -4, 4, 12]) sh.holes.push(archPath(23 + zc, 2.2, 3.4, 3.8));
+    mesh(ext(sh, 1).rotateY(Math.PI / 2).translate(sx < 0 ? -13 : 12, 0, 23), stoneMat, 0, 0, 0);
+    [-12, -4, 4, 12].forEach((zc, k) => {
+      const gl = mesh(archGlass(3.4, 3.8), basicFog({ map: glassTex[k % 3] }), sx * 12.5, 2.2, zc); gl.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      const a = new THREE.Vector3(IN.x + sx * 12.2, 5.2, IN.z + zc), b = new THREE.Vector3(IN.x + sx * 3.7, 0, IN.z + zc + 3), d = a.clone().sub(b), L = d.length();
+      const bm = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.4, L, 12, 1, true), beamMat); bm.position.copy(a).add(b).multiplyScalar(.5); bm.quaternion.setFromUnitVectors(up, d.normalize()); scene.add(bm);
+    });
   }
-  // banners
-  const cloth = new THREE.MeshLambertMaterial({ map: makeBannerTex(), side: THREE.DoubleSide });
-  for (const sx of [-1, 1]) for (const z of [-12, -4, 4, 12]) {
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 5), cloth); b.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2; put(b, sx * 11.9, 9, z);
+  // north wall with rose window, south wall with the great doorway
+  { const sh = dShape(12.5, 9), c = new THREE.Path(); c.absarc(0, 14, 3, 0, Math.PI * 2, false); sh.holes.push(c); mesh(ext(sh, 1), stoneMat, 0, 0, -23); }
+  mesh(new THREE.CircleGeometry(3, 40), basicFog({ map: stained(256, 256, true) }), 0, 14, -22.5);
+  { const sh = dShape(12.5, 9); sh.holes.push(archPath(0, 0, 7, 7.5)); mesh(ext(sh, 1), stoneMat, 0, 0, 22); }
+  mesh(new THREE.TorusGeometry(3.75, .28, 10, 40, Math.PI), stoneMat, 0, 7.5, 22.2);
+  for (const sx of [-1, 1]) mesh(new THREE.CylinderGeometry(.28, .28, 7.5, 14), stoneMat, sx * 3.75, 3.75, 22.2);
+
+  // barrel vault with ribs
+  mesh(new THREE.CylinderGeometry(12, 12, 44, 48, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2), ceilMat, 0, 9, 0);
+  for (let z = -19.25; z < 20; z += 5.5) mesh(new THREE.TorusGeometry(12, .28, 10, 48, Math.PI), stoneMat, 0, 9, z);
+
+  // fluted columns, tie beams
+  const columnGeo = (h) => {
+    const pts = [], P = (r, y) => pts.push(new THREE.Vector2(r, y));
+    P(0, 0); P(.78, 0); P(.8, .08); P(.76, .16); P(.7, .2); P(.58, .26); P(.52, .34); P(.5, .42);
+    const n = 14, y0 = .5, y1 = h - .75;
+    for (let i = 0; i <= n; i++) { const t = i / n; P(.44 + .06 * (1 - Math.pow(2 * t - .8, 2)) - .05 * t, y0 + (y1 - y0) * t); }
+    P(.44, h - .7); P(.5, h - .6); P(.6, h - .47); P(.7, h - .34); P(.76, h - .22); P(.76, h - .1); P(0, h);
+    const g = new THREE.LatheGeometry(pts, 28), uv = g.attributes.uv, p = g.attributes.position;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, p.getY(i) * .5);
+    return g;
+  };
+  const colG = columnGeo(9), colZ = [-16, -8, 0, 8, 16];
+  for (const sx of [-1, 1]) for (const z of colZ) { mesh(colG, colMat, sx * 8.5, 0, z); interiorColliders.push({ x: IN.x + sx * 8.5, z: IN.z + z, r: .95 }); }
+  const beamX = new THREE.CylinderGeometry(.34, .34, 17, 12).rotateZ(Math.PI / 2);
+  for (const z of colZ) mesh(beamX, woodMat, 0, 9.5, z);
+  for (const sx of [-1, 1]) mesh(new THREE.CylinderGeometry(.3, .3, 44, 12).rotateX(Math.PI / 2), woodMat, sx * 8.5, 9.5, 0);
+
+  // chandeliers
+  const flameM = new THREE.MeshBasicMaterial({ color: 0xffb040 }), ironM = lam({ color: 0x23201c }), waxM = lam({ color: 0xece3cf });
+  const glowM = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa24a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .85 });
+  for (const z of [-8, 0, 8]) {
+    const g = new THREE.Group(); g.position.set(IN.x, 6.6, IN.z + z);
+    g.add(new THREE.Mesh(new THREE.TorusGeometry(1.4, .07, 8, 36).rotateX(Math.PI / 2), ironM), new THREE.Mesh(new THREE.TorusGeometry(.8, .05, 8, 28).rotateX(Math.PI / 2), ironM));
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * 6.2832, x = Math.cos(a) * 1.4, zz = Math.sin(a) * 1.4;
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .34, 10), waxM); c.position.set(x, .2, zz);
+      const f = new THREE.Mesh(new THREE.ConeGeometry(.06, .18, 8), flameM); f.position.set(x, .46, zz);
+      const sp = new THREE.Sprite(glowM); sp.scale.set(.9, .9, 1); sp.position.set(x, .5, zz); g.add(c, f, sp);
+    }
+    const ch = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, 2.9, 6), ironM); ch.position.y = 1.45; g.add(ch);
+    scene.add(g);
   }
-  // throne dais
-  solid(16, .5, 7, 0, .25, -18.5); solid(11, .5, 5, 0, .75, -19.3); solid(6, .5, 3.2, 0, 1.25, -19.9);
-  solid(2.2, 1.2, 1.8, 0, 2.1, -19.9, gold); solid(2.6, 5, .5, 0, 4.5, -20.9, gold);
-  solid(.4, 1.6, 1.8, -1.3, 2.3, -19.9, gold); solid(.4, 1.6, 1.8, 1.3, 2.3, -19.9, gold);
-  for (let x = -8; x <= 8; x += 2) interiorColliders.push({ x: IN.x + x, z: IN.z - 15, r: 1.3 });
+  // banners between the windows
+  const cloth = lam({ map: makeBannerTex(), side: THREE.DoubleSide });
+  for (const sx of [-1, 1]) for (const z of colZ) { const b = mesh(new THREE.PlaneGeometry(2.2, 4.6), cloth, sx * 11.9, 5.6, z); b.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2; }
+
+  // throne dais (round steps) and gothic throne
+  mesh(new THREE.CylinderGeometry(9.4, 9.6, .5, 48), stoneMat, 0, .25, -19); mesh(new THREE.CylinderGeometry(7.2, 7.4, .5, 40), stoneMat, 0, .75, -19); mesh(new THREE.CylinderGeometry(5, 5.2, .5, 36), stoneMat, 0, 1.25, -19);
+  for (let x = -8; x <= 8; x += 2) interiorColliders.push({ x: IN.x + x, z: IN.z - 19 + Math.sqrt(Math.max(0, 9.4 * 9.4 - x * x)) + .5, r: 1.3 });
+  {
+    const sh = new THREE.Shape(); sh.moveTo(-1.5, 0); sh.lineTo(1.5, 0); sh.lineTo(1.5, 3.2); sh.quadraticCurveTo(1.5, 4.6, 0, 5.6); sh.quadraticCurveTo(-1.5, 4.6, -1.5, 3.2); sh.closePath();
+    mesh(new THREE.ExtrudeGeometry(sh, { depth: .35, bevelEnabled: true, bevelSize: .06, bevelThickness: .06, bevelSegments: 3, curveSegments: 16 }), goldMat, 0, 1.5, -21.3);
+    const inner = new THREE.Shape(); inner.moveTo(-1.0, .4); inner.lineTo(1.0, .4); inner.lineTo(1.0, 3.1); inner.quadraticCurveTo(1.0, 4.2, 0, 4.9); inner.quadraticCurveTo(-1.0, 4.2, -1.0, 3.1); inner.closePath();
+    mesh(new THREE.ShapeGeometry(inner, 12), lam({ color: 0x6e1a27 }), 0, 1.5, -20.9);
+    mesh(new THREE.CylinderGeometry(1.1, 1.2, .8, 28), goldMat, 0, 1.9, -19.8); mesh(new THREE.CylinderGeometry(.95, .95, .2, 28), lam({ color: 0x6e1a27 }), 0, 2.4, -19.8);
+    for (const sx of [-1, 1]) { mesh(new THREE.CylinderGeometry(.16, .16, 1.9, 12).rotateX(Math.PI / 2), goldMat, sx * 1.3, 2.8, -19.9); mesh(new THREE.SphereGeometry(.26, 16, 12), goldMat, sx * 1.3, 2.8, -18.9); }
+  }
 
   // Aether altar
-  put(new THREE.Mesh(new THREE.CylinderGeometry(1, 1.3, 1.4, 8), stoneMat), 0, .7, -6);
-  hall.crystal = put(new THREE.Mesh(new THREE.OctahedronGeometry(.75, 0).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x5f93a3 })), 0, 3.1, -6);
-  put(new THREE.Mesh(new THREE.RingGeometry(2.6, 3, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: .45 })), 0, .04, -6);
-  interiorColliders.push({ x: ALTAR.x, z: ALTAR.z, r: 1.5 });
-  hall.light = put(new THREE.PointLight(0x7fe9ff, 14, 26, 2), 0, 3.2, -6);
-  for (let i = 0; i < 5; i++) {
-    const m = new THREE.Mesh(new THREE.OctahedronGeometry(.22, 0).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x8ff3ff }));
-    m.visible = false; scene.add(m); hall.orbit.push(m);
+  {
+    const pts = [[0, 0], [1.5, 0], [1.5, .2], [1.15, .45], [1.0, .9], [1.1, 1.1], [1.25, 1.2], [0, 1.2]].map(p => new THREE.Vector2(p[0], p[1]));
+    mesh(new THREE.LatheGeometry(pts, 32), stoneMat, 0, 0, -6);
+    hall.crystal = mesh(new THREE.IcosahedronGeometry(.75, 1).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x5f93a3 }), 0, 3.1, -6);
+    interiorColliders.push({ x: ALTAR.x, z: ALTAR.z, r: 1.5 });
+    hall.light = new THREE.PointLight(0x7fe9ff, 14, 26, 2); hall.light.position.set(IN.x, 3.2, IN.z - 6); scene.add(hall.light);
+    for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.22, 0).scale(1, 1.6, 1), new THREE.MeshBasicMaterial({ color: 0x8ff3ff })); m.visible = false; scene.add(m); hall.orbit.push(m); }
+    hall.beam = mesh(new THREE.CylinderGeometry(.6, .6, 21, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: .28, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), 0, 10.5, -6);
+    hall.beam.visible = false;
   }
-  hall.beam = put(new THREE.Mesh(new THREE.CylinderGeometry(.6, .6, 15, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: .28, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })), 0, 7.5, -6);
-  hall.beam.visible = false;
+
+  // porch + the world outside the doors
+  mesh(new THREE.PlaneGeometry(9, 8).rotateX(-Math.PI / 2), stoneMat, 0, .01, 26.5);
+  for (const sx of [-1, 1]) { const c = mesh(colG, colMat, sx * 4.6, 0, 28); c.scale.set(.8, .5, .8); }
+  mesh(new THREE.PlaneGeometry(240, 120), basicFog({ map: skyTex }), 0, 40, 75).rotation.y = Math.PI;
+  mesh(new THREE.PlaneGeometry(240, 80).rotateX(-Math.PI / 2), basicFog({ color: 0x1f7a34 }), 0, -.05, 62);
+
+  // the great doors (arched leaves, hinged at the jambs, swing outwards)
+  const leafGeo = (side) => {
+    const s = new THREE.Shape();
+    if (side < 0) { s.moveTo(-3.5, 0); s.lineTo(0, 0); s.lineTo(0, 11); s.absarc(0, 7.5, 3.5, Math.PI / 2, Math.PI, false); }
+    else { s.moveTo(3.5, 0); s.lineTo(0, 0); s.lineTo(0, 11); s.absarc(0, 7.5, 3.5, Math.PI / 2, 0, true); }
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, { depth: .3, bevelEnabled: true, bevelSize: .03, bevelThickness: .03, bevelSegments: 2, curveSegments: 20 });
+    g.translate(-side * 3.5, 0, -.15);   // hinge at the outer edge
+    const p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, Math.abs(p.getX(i)) / 3.5, p.getY(i) / 11);
+    return g;
+  };
+  for (const side of [-1, 1]) {
+    const pv = new THREE.Group(); pv.position.set(IN.x + side * 3.5, 0, IN.z + 22.5);
+    pv.add(new THREE.Mesh(leafGeo(side), doorMat));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.25, .04, 8, 20), ironM); ring.position.set(-side * 3.1, 4.4, -.22); pv.add(ring);
+    scene.add(pv); if (side < 0) doors.L = pv; else doors.R = pv;
+  }
 }
 
 /* =====================================================================
@@ -1582,6 +1726,64 @@ new GLTFLoader().load(MODEL_URL,
   }
 );
 
+
+// splits the wooden door out of the castle model so it can swing open, adds the ramp surface and real colliders
+function setupCastleDoor(root, holder, s) {
+  let mesh = null; root.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+  if (!mesh || !mesh.geometry.index) return false;
+  const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, UV = g.attributes.uv, idx = g.index.array;
+  const cx = .0372, hw = .0554, top = -.236, ys = top - hw, hz = .065;
+  const keep = [], dl = [], dr = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    const x = (P.getX(a) + P.getX(b) + P.getX(c)) / 3, y = (P.getY(a) + P.getY(b) + P.getY(c)) / 3, z = (P.getZ(a) + P.getZ(b) + P.getZ(c)) / 3;
+    const inArch = Math.abs(x - cx) < hw && y > -.368 && (y < ys || (x - cx) * (x - cx) + (y - ys) * (y - ys) < hw * hw);
+    if (inArch && z > .055 && z < .082) (x < cx ? dl : dr).push(a, b, c); else keep.push(a, b, c);
+  }
+  if (dl.length < 150 || dr.length < 150) return false;     // not the model this was measured on
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
+  const leaf = (list, hx) => {
+    const n = list.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const v = list[i];
+      pos[i * 3] = P.getX(v) - hx; pos[i * 3 + 1] = P.getY(v); pos[i * 3 + 2] = P.getZ(v) - hz;
+      nor[i * 3] = N.getX(v); nor[i * 3 + 1] = N.getY(v); nor[i * 3 + 2] = N.getZ(v); uv[i * 2] = UV.getX(v); uv[i * 2 + 1] = UV.getY(v);
+    }
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); lg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); lg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(lg, mesh.material); m.castShadow = true; m.receiveShadow = true;
+    const pv = new THREE.Group(); pv.position.set(hx, 0, hz); pv.add(m); mesh.parent.add(pv); return pv;
+  };
+  exDoor.L = leaf(dl, cx - hw); exDoor.R = leaf(dr, cx + hw);
+  // dark vestibule behind the opening, so you never see through the castle
+  const sh = new THREE.Shape(); sh.moveTo(cx - hw, -.368); sh.lineTo(cx + hw, -.368); sh.lineTo(cx + hw, ys); sh.absarc(cx, ys, hw, 0, Math.PI, false); sh.closePath();
+  const portal = new THREE.Mesh(new THREE.ShapeGeometry(sh, 12), new THREE.MeshBasicMaterial({ color: 0x241a12 })); portal.position.z = .05; mesh.parent.add(portal);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffb060, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .55 }));
+  glow.scale.set(.16, .16, 1); glow.position.set(cx, -.31, .056); mesh.parent.add(glow);
+
+  holder.updateMatrixWorld(true);
+  const W = (xm, ym, zm) => mesh.localToWorld(new THREE.Vector3(xm, ym, zm));
+  const A = W(.028, -.433, .47), B = W(.028, -.374, .12), C = W(.028, -.365, .07), D = W(cx, -.365, .065);
+  const hwR = .097 * s - .3;
+  castleRamp = (x, z) => {
+    if (Math.abs(x - A.x) > hwR || z > A.z || z < C.z) return -1e9;
+    return z >= B.z ? A.y + (B.y - A.y) * ((A.z - z) / (A.z - B.z)) : B.y + (C.y - B.y) * ((B.z - z) / (B.z - C.z));
+  };
+  exDoor.doorX = D.x; exDoor.doorZ = D.z; exDoor.stepX = D.x; exDoor.stepZ = W(cx, -.365, .118).z; exDoor.inZ = W(cx, -.365, .045).z;
+  // colliders: ramp parapets, the body of the castle (open at the ramp) and a stop just inside the door
+  const circ = (x, z, r) => colliders.push({ x, z, r });
+  const Lx = A.x - (.097 * s + .4), Rx = A.x + (.097 * s + .4);
+  for (let z = B.z; z <= A.z; z += 1.2) { circ(Lx, z, .6); circ(Rx, z, .6); }
+  const zF = W(0, 0, .095).z, zB = W(0, 0, -.47).z, hx = .47 * s;
+  for (let x = CASTLE.x - hx; x <= CASTLE.x + hx; x += 2.4) if (Math.abs(x - A.x) > 4.6) circ(x, zF, 1.7);
+  for (let z = zB; z <= zF; z += 2.4) { circ(CASTLE.x - hx, z, 1.7); circ(CASTLE.x + hx, z, 1.7); }
+  for (let x = CASTLE.x - hx; x <= CASTLE.x + hx; x += 2.4) circ(x, zB, 1.7);
+  circ(D.x - 1.3, exDoor.inZ, 1.6); circ(D.x + 1.3, exDoor.inZ, 1.6);
+  CASTLE_GATE.x = D.x; CASTLE_GATE.z = exDoor.stepZ;
+  exDoor.ready = true;
+  return true;
+}
+
 /* ---------- castle landmark ---------- */
 let castleLoaded = false;
 new GLTFLoader().load(CASTLE_URL,
@@ -1604,11 +1806,14 @@ new GLTFLoader().load(CASTLE_URL,
       const holder = new THREE.Group(); holder.position.set(CASTLE.x, terrainH(CASTLE.x, CASTLE.z) - .05, CASTLE.z); holder.add(pivot);
       scene.add(holder);
       try { contactShadow(CASTLE.x, terrainH(CASTLE.x, CASTLE.z) + .07, CASTLE.z, size.x * s * .66, size.z * s * .66, .5, CASTLE_YAW); } catch (e) { /* cosmetic */ }
-      // the castle is solid for now: ring of blockers around its footprint
-      const hx = size.x * s / 2 * .82, hz = size.z * s / 2 * .82, c = Math.cos(CASTLE_YAW), sn = Math.sin(CASTLE_YAW);
-      const addC = (lx, lz) => colliders.push({ x: CASTLE.x + lx * c + lz * sn, z: CASTLE.z - lx * sn + lz * c, r: 1.7 });
-      for (let x = -hx; x <= hx; x += 2.4) { addC(x, -hz); addC(x, hz); }
-      for (let z = -hz; z <= hz; z += 2.4) { addC(-hx, z); addC(hx, z); }
+      let doorOk = false;
+      if (CASTLE_YAW === 0) { try { doorOk = setupCastleDoor(root, holder, s); } catch (e) { console.warn('castle door skipped', e); } }
+      if (!doorOk) {   // fallback: solid castle with a ring of blockers around its footprint
+        const hx = size.x * s / 2 * .82, hz = size.z * s / 2 * .82, c = Math.cos(CASTLE_YAW), sn = Math.sin(CASTLE_YAW);
+        const addC = (lx, lz) => colliders.push({ x: CASTLE.x + lx * c + lz * sn, z: CASTLE.z - lx * sn + lz * c, r: 1.7 });
+        for (let x = -hx; x <= hx; x += 2.4) { addC(x, -hz); addC(x, hz); }
+        for (let z = -hz; z <= hz; z += 2.4) { addC(-hx, z); addC(hx, z); }
+      }
       castleLoaded = true;
     } catch (e) { console.error(e); toast('Castle loaded but could not be set up.'); }
     partReady();
@@ -1695,7 +1900,7 @@ $('go').addEventListener('click', async () => {
    UPDATE
    ===================================================================== */
 function walkable(x, z) {
-  if (inside) return Math.abs(x - IN.x) < 11.4 && Math.abs(z - IN.z) < 21.2;
+  if (inside) { const dx = x - IN.x, dz = z - IN.z; if (dz < 22.2) return Math.abs(dx) < 11.4 && dz > -21.2; return doors.open > .6 && Math.abs(dx) < 3 && dz < 29; }
   return Math.hypot(x, z) < 92 && groundAt(x, z) > -0.9;
 }
 function collide(p) {
@@ -1714,18 +1919,23 @@ function updatePlayer(dt) {
   const mag = Math.min(1, Math.hypot(ix, iy));
   const sprint = sprintBtn || keys.ShiftLeft || keys.ShiftRight;
   let tvx = 0, tvz = 0; moveMag = 0;
-  if (started && !transitioning && mag > .08) {
+  if (started && !transitioning && !cine.lock && mag > .08) {
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
     let mx = -s * iy + c * ix, mz = -c * iy - s * ix; const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
     const sp = (sprint ? 8.2 : 4.6) * mag * combat.ctrl; tvx = mx * sp; tvz = mz * sp; moveDirX = mx; moveDirZ = mz; moveMag = mag;
+  }
+  if (script.active) {
+    const dx = script.tx - player.pos.x, dz = script.tz - player.pos.z, d = Math.hypot(dx, dz);
+    if (d < .35) { script.active = false; const cb = script.done; script.done = null; if (cb) cb(); }
+    else { tvx = dx / d * script.speed; tvz = dz / d * script.speed; }
   }
   const k = 1 - Math.exp(-dt * (mag > .08 ? 12 : 9));
   vel.x += (tvx - vel.x) * k; vel.y += (tvz - vel.y) * k;
 
   const p = player.pos;
   let nx = p.x + (vel.x + combat.lx) * dt, nz = p.z + (vel.y + combat.lz) * dt;
-  if (!walkable(nx, nz)) { if (walkable(nx, p.z)) nz = p.z; else if (walkable(p.x, nz)) nx = p.x; else { nx = p.x; nz = p.z; } }
-  p.x = nx; p.z = nz; collide(p);
+  if (!script.active && !walkable(nx, nz)) { if (walkable(nx, p.z)) nz = p.z; else if (walkable(p.x, nz)) nx = p.x; else { nx = p.x; nz = p.z; } }
+  p.x = nx; p.z = nz; if (!script.active) collide(p);
 
   if (jumpReq) { jumpReq = false; if (player.onGround && started) { player.vy = 6.6; player.onGround = false; } }
   const g = groundAt(p.x, p.z);
@@ -1760,7 +1970,7 @@ function updateCamera(dt) {
   const rx = c * shoulder, rz = -s * shoulder;
   let cx = camFocus.x + s * cp * dist + rx, cz = camFocus.z + c * cp * dist + rz;
   let cy = camFocus.y + Math.sin(camPitch) * dist;
-  if (inside) { cx = clamp(cx, IN.x - 11.6, IN.x + 11.6); cz = clamp(cz, IN.z - 21.4, IN.z + 21.4); cy = clamp(cy, .8, 13.5); }
+  if (inside) { const porch = player.pos.z > IN.z + 21.5, bx = porch ? 6 : 11.6; cx = clamp(cx, IN.x - bx, IN.x + bx); cz = clamp(cz, IN.z - 21.4, IN.z + (porch ? 33 : 21.4)); cy = clamp(cy, .8, porch ? 9 : 19); }
   else cy = Math.max(cy, terrainH(cx, cz) + .7);
   const sh = combat.shake;
   camera.position.set(cx + (Math.random() - .5) * sh, cy + (Math.random() - .5) * sh, cz + (Math.random() - .5) * sh);
@@ -2036,7 +2246,7 @@ function fadeTo(fn) {
 }
 function setInterior(on) {
   inside = on;
-  if (on) { hemi.color.set(0xffe6c0); hemi.groundColor.set(0x6a5744); hemi.intensity = 1.7; sun.intensity = 0; scene.fog.color.set(0x16110d); scene.fog.near = 20; scene.fog.far = 70; }
+  if (on) { hemi.color.set(0xffe6c0); hemi.groundColor.set(0x6a5744); hemi.intensity = 1.5; sun.intensity = 1.0; scene.fog.color.set(0x16110d); scene.fog.near = 20; scene.fog.far = 70; }
   else { hemi.color.setHex(BASE_LIGHT.hc); hemi.groundColor.setHex(BASE_LIGHT.hg); hemi.intensity = BASE_LIGHT.hi; sun.intensity = BASE_LIGHT.si; scene.fog.color.set(FOG_COLOR); scene.fog.near = BASE_LIGHT.fn; scene.fog.far = Q.fog; }
 }
 function teleport(x, z, face, yaw) {
@@ -2044,8 +2254,45 @@ function teleport(x, z, face, yaw) {
   player.face = face; camYaw = yaw; camPitch = .28; camFocus.set(x, player.pos.y + 1.55, z);
   playerGroup.position.copy(player.pos);
 }
-function enterCastle() { fadeTo(() => { setInterior(true); teleport(IN.x, IN.z + 19, Math.PI, 0); }); }
-function leaveCastle() { fadeTo(() => { setInterior(false); teleport(CASTLE_GATE.x, CASTLE_GATE.z + 2.5, 0, Math.PI); }); }
+function startInterior() {   // runs while the screen is black: the player appears on the porch outside the great doors
+  setInterior(true); teleport(IN.x, IN.z + 27.5, Math.PI, 0); doors.open = doors.target = 0;
+  cine.phase = 'inWait'; cine.t = 0;
+}
+function enterCastle() {
+  if (cine.lock) return;
+  cine.lock = true; cine.t = 0; cine.guard = 0;
+  if (exDoor.ready && castleRamp) {          // walk up to the real door, it opens, you walk in
+    cine.phase = 'exWalk';
+    script.active = true; script.tx = exDoor.stepX; script.tz = exDoor.stepZ; script.speed = 3.4;
+    script.done = () => { cine.phase = 'exOpen'; cine.t = 0; exDoor.target = 1; };
+  } else { cine.phase = 'exWait'; fadeTo(() => startInterior()); }
+}
+function leaveCastle() { if (cine.lock) return; cine.lock = true; cine.phase = 'outOpen'; cine.t = 0; cine.guard = 0; doors.target = 1; }
+function finishLeave() {
+  setInterior(false); cine.lock = false; cine.phase = ''; script.active = false; script.done = null; doors.open = doors.target = 0;
+  if (exDoor.ready) { exDoor.open = exDoor.target = 1; teleport(exDoor.stepX, exDoor.stepZ + 2.4, 0, Math.PI); }
+  else teleport(CASTLE_GATE.x, CASTLE_GATE.z + 2.5, 0, Math.PI);
+}
+function updateCine(dt) {
+  if (!cine.lock) return;
+  cine.t += dt; cine.guard += dt;
+  switch (cine.phase) {
+    case 'exOpen':
+      if (exDoor.open > .8) { cine.phase = 'exWalk2'; script.active = true; script.tx = exDoor.doorX; script.tz = exDoor.inZ; script.speed = 2.8; script.done = () => { cine.phase = 'exFade'; }; }
+      break;
+    case 'exFade': cine.phase = 'exWait'; fadeTo(() => startInterior()); break;
+    case 'inWait': if (cine.t > .7) { doors.target = 1; cine.phase = 'inOpen'; } break;
+    case 'inOpen':
+      if (doors.open > .85) { cine.phase = 'inWalk'; script.active = true; script.tx = IN.x; script.tz = IN.z + 17.5; script.speed = 3.4; script.done = () => { cine.phase = 'inClose'; cine.t = 0; }; }
+      break;
+    case 'inClose': doors.target = 0; if (cine.t > .4) { cine.lock = false; cine.phase = ''; } break;
+    case 'outOpen':
+      if (doors.open > .85) { cine.phase = 'outWalk'; script.active = true; script.tx = IN.x; script.tz = IN.z + 26; script.speed = 3.2; script.done = () => { cine.phase = 'outFade'; }; }
+      break;
+    case 'outFade': cine.phase = 'outWait'; fadeTo(() => finishLeave()); break;
+  }
+  if (cine.guard > 16) { script.active = false; script.done = null; cine.lock = false; cine.phase = ''; }   // safety net
+}
 function tryEnter() {
   if (mIdx < MISSIONS.findIndex(m => m.id === 'enter')) toast('The castle gate is sealed. Finish your current mission first.', 3500);
   else enterCastle();
@@ -2060,10 +2307,10 @@ function useAltar() {
   setTimeout(() => MathTrial.open(true), 3000);   // Level 2 begins
 }
 function currentAction() {
-  if (transitioning || !started) return null;
+  if (transitioning || cine.lock || !started) return null;
   const px = player.pos.x, pz = player.pos.z;
   if (!inside) {
-    if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < 10) return { label: 'Enter castle', run: tryEnter };
+    if (castleLoaded && Math.hypot(px - CASTLE_GATE.x, pz - CASTLE_GATE.z) < (exDoor.ready ? 6 : 10)) return { label: 'Enter castle', run: tryEnter };
   } else {
     if (Math.hypot(px - ALTAR.x, pz - ALTAR.z) < 4) return { label: hall.awakened ? (MathTrial.passed ? 'Replay Number Trial' : 'Begin Number Trial') : (shardCount >= SHARDS_NEEDED ? 'Place Aether Shards' : 'Examine crystal'), run: useAltar };
     if (Math.hypot(px - DOOR.x, pz - DOOR.z) < 4.5) return { label: 'Leave castle', run: leaveCastle };
@@ -2075,6 +2322,8 @@ $('bAct').addEventListener('pointerdown', (e) => { e.preventDefault(); const a =
 window.addEventListener('keydown', (e) => { if (e.code === 'KeyE' || e.code === 'Enter') { const a = currentAction(); if (a) a.run(); } });
 
 function updateWorld(dt) {
+  updateCine(dt); animDoor(doors, dt); animDoor(exDoor, dt);
+  if (exDoor.ready && exDoor.target === 1 && !inside && !cine.lock && Math.hypot(player.pos.x - exDoor.stepX, player.pos.z - exDoor.stepZ) > 9) exDoor.target = 0;
   const t = performance.now() / 1000;
   for (const sh of shards) {
     if (sh.taken) continue;
