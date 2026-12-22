@@ -12,6 +12,7 @@ const MODEL_YAW_OFFSET = 0;                // set to Math.PI if the character wa
 const PLAYER_HEIGHT = 1.75;
 const CASTLE_URL = 'models/castle.glb';    // the castle landmark
 const CASTLE_WIDTH = 36;                   // metres (longest side)
+const MOUNTAIN_URL = 'models/mountain.glb';  // distant snowy mountain ("Snowy Mountain - Terrain" by artfromheath, CC BY 4.0)
 const CASTLE_YAW = 0;                      // turn the castle: 0, Math.PI/2, Math.PI ...
 const ENEMY_URL = 'models/enemy.glb';      // your enemy model
 const ENEMY_HEIGHT = 2.0;                  // metres tall (the Crystal Beast / Stag / Fox scale on top of this)
@@ -435,7 +436,7 @@ const detailTex = canvasTex(256, 256, (g, w, h) => {   // fine grain multiplied 
 detailTex.repeat.set(WORLD / 5, WORLD / 5);
 
 const TC = {
-  meadowA: new THREE.Color(0x0d6a24), meadowB: new THREE.Color(0x22964a), dry: new THREE.Color(0x3d8a38), forest: new THREE.Color(0x084a22),
+  meadowA: new THREE.Color(0x40592a), meadowB: new THREE.Color(0x627a38), dry: new THREE.Color(0x857f48), forest: new THREE.Color(0x2b4322),
   dirt: new THREE.Color(0x6f6548), sand: new THREE.Color(0xd9c98f), rock: new THREE.Color(0x85867f), rockWarm: new THREE.Color(0x8f8068),
   snow: new THREE.Color(0xf2f6fa), haze: new THREE.Color(FOG_COLOR)
 };
@@ -670,20 +671,20 @@ let treeSet = null;   // kept so the Ultra nature pack can swap nearby trees for
 function buildTuftData(blades) {
   const pos = [], col = [], nor = [], idx = [];
   const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  const ROOT = [.01, .16, .03], MID = [.03, .50, .10], TIP = [.10, .68, .16], TIP2 = [.38, .74, .20];   // dark root -> saturated emerald -> glowing lime (some yellow tips)
+  const ROOT = [.10, .16, .05], MID = [.27, .40, .13], TIP = [.47, .57, .23], TIP2 = [.69, .63, .36];   // dark root -> saturated emerald -> glowing lime (some yellow tips)
   const lin = (c) => c.map(v => Math.pow(v, 2.2));
-  const ROWS = [0, .3, .62];
+  const ROWS = [0, .34, .68];
   for (let b = 0; b < blades; b++) {
     const a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * .3;
     const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
     const yaw = Math.random() * 6.2832, rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);   // right / forward
-    const h = .5 + Math.random() * .55, w = .05 + Math.random() * .04, bend = .15 + Math.random() * .5;
+    const h = .28 + Math.pow(Math.random(), 1.4) * .68, w = .016 + Math.random() * .020, bend = .12 + Math.pow(Math.random(), 2) * .8;
     const shade = .85 + Math.random() * .3, tipCol = Math.random() < .18 ? TIP2 : TIP;
     // soft, upward-leaning normal so grass takes the same light as the ground instead of looking like flat paper
     let nx = fx * .35, ny = .9, nz = fz * .35; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
     const base = pos.length / 3;
     const put = (t, wd) => {
-      const y = h * t, f = bend * h * t * t, cx = ox + fx * f, cz = oz + fz * f;
+      const y = h * t * (1 - bend * t * .28), f = bend * h * t * t, cx = ox + fx * f, cz = oz + fz * f;
       const c = lin((t < .45 ? lerp(ROOT, MID, t / .45) : lerp(MID, tipCol, (t - .45) / .55)).map(v => Math.min(1, v * shade)));
       for (const sgn of wd ? [-1, 1] : [0]) { pos.push(cx + rx * wd * sgn, y, cz + rz * wd * sgn); col.push(c[0], c[1], c[2]); nor.push(nx, ny, nz); }
     };
@@ -697,7 +698,7 @@ function buildTuftData(blades) {
 
 const GrassField = (function () {
   const CELL = 16, cells = new Map(), tmpC = new THREE.Color(), d = new THREE.Object3D();
-  const td = buildTuftData(9), geo = new THREE.BufferGeometry();
+  const td = buildTuftData(isMobile ? 13 : 18), geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(td.pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(td.col, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(td.nor, 3));
@@ -726,11 +727,11 @@ const GrassField = (function () {
         // procedural tufts keep the same soft light on both faces of a blade (three.js would flip the normal on the back side)
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/, ''));
         // sun-lit glow in the blade tips (backlit grass look)
-        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vColor * smoothstep(0.30, 0.65, vColor.g) * 0.38;\n#include <opaque_fragment>');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vColor * smoothstep(0.12, 0.45, vColor.g) * 0.18;\n#include <opaque_fragment>');
       }
     };
   }
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: new THREE.Color(0x062a0c) });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: new THREE.Color(0x0b1205) });
   patch(mat, 1.0, true);
   const procedural = [{ geo, mat, w: 1, scale: 1 }];
   let variants = procedural;
@@ -1161,7 +1162,7 @@ const beacon = new THREE.Group();
 }
 
 /* ---------- far background: lake cliff, hill town, waterfall, windmills, aqueduct (all rounded / organic) ---------- */
-let waterfallTex = null; const windmillBlades = [];
+let waterfallTex = null;
 try {
   const cliffH = (x, z) => {
     const n = fbm3(x * .045, 0, z * .045, 3), n2 = fbm3(x * .12 + 9, 3, z * .12, 2);
@@ -1252,48 +1253,8 @@ try {
     if (merged) scene.add(new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true })));
   }
 
-  // windmills: round stone tower, thatched cap, wooden lattice sails
-  {
-    const towerTex = canvasTex(128, 256, (g, w, h) => {
-      g.fillStyle = '#e6dfcf'; g.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y += 26) { g.fillStyle = 'rgba(120,105,80,.12)'; g.fillRect(0, y, w, 2); }
-      for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${rr(0, 1) > .5 ? '255,255,255' : '90,80,60'},${rr(.03, .09)})`; g.fillRect(rr(0, w), rr(0, h), rr(2, 9), rr(2, 6)); }
-      for (const y of [70, 170]) { g.fillStyle = '#2b2a33'; g.beginPath(); g.moveTo(52, y + 34); g.lineTo(52, y); g.arc(64, y, 12, Math.PI, 0); g.lineTo(76, y + 34); g.closePath(); g.fill(); g.strokeStyle = '#a9a08a'; g.lineWidth = 3; g.stroke(); }
-    }, true);
-    const thatchTex = canvasTex(128, 128, (g, w, h) => {
-      g.fillStyle = '#b99a63'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 260; i++) { const v = rr(0, 1); g.strokeStyle = v > .5 ? `rgba(224,196,130,${rr(.2, .5)})` : `rgba(110,84,44,${rr(.2, .5)})`; g.lineWidth = rr(1, 2.4); const x = rr(0, w); g.beginPath(); g.moveTo(x, 0); g.lineTo(x + rr(-6, 6), h); g.stroke(); }
-    }, true);
-    const sailTex = canvasTex(128, 256, (g, w, h) => {
-      g.clearRect(0, 0, w, h);
-      g.fillStyle = 'rgba(236,226,200,.96)';
-      for (let r = 0; r < 8; r++) for (let c = 0; c < 4; c++) if ((r + c) % 3 !== 0 || r > 4) g.fillRect(c * 32 + 4, r * 32 + 4, 24, 24);
-      g.strokeStyle = '#6b4a2e'; g.lineWidth = 5; g.strokeRect(2, 2, w - 4, h - 4);
-      g.lineWidth = 3; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, h); g.stroke(); }
-      for (let i = 1; i < 8; i++) { g.beginPath(); g.moveTo(0, i * 32); g.lineTo(w, i * 32); g.stroke(); }
-    });
-    const wood = new THREE.MeshLambertMaterial({ color: 0x6b4a2e });
-    const towerMat = new THREE.MeshLambertMaterial({ map: towerTex }), thatchMat = new THREE.MeshLambertMaterial({ map: thatchTex }), sailMat = new THREE.MeshLambertMaterial({ map: sailTex, alphaTest: .4, side: THREE.DoubleSide });
-    const makeWindmill = (sc) => {
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(uvLathe(lathe([[0, 0], [4.9, 0], [4.9, .5], [4.4, 1.5], [3.9, 7], [3.45, 12], [3.2, 15.5], [3.35, 15.9], [3.35, 16.4], [0, 16.4]], 28), 3, .12), towerMat));
-      const roof = new THREE.Mesh(uvLathe(lathe([[4.1, 0], [3.8, .35], [2.6, 2.4], [1.4, 4.5], [.5, 5.8], [0, 6.3]], 28), 4, .3), thatchMat); roof.position.y = 16.4; g.add(roof);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, .2, 8, 28).rotateX(Math.PI / 2), wood); ring.position.y = 16.5; g.add(ring);
-      const hub = new THREE.Group(); hub.position.set(0, 13.6, 4.7);
-      const axle = new THREE.Mesh(new THREE.CylinderGeometry(.35, .35, 2.4, 10).rotateX(Math.PI / 2), wood); axle.position.z = -1.2; hub.add(axle);
-      hub.add(new THREE.Mesh(new THREE.SphereGeometry(.75, 16, 12), wood));
-      for (let k = 0; k < 4; k++) {
-        const arm = new THREE.Group(); arm.rotation.z = k * Math.PI / 2;
-        const spar = new THREE.Mesh(new THREE.CylinderGeometry(.1, .14, 12.6, 8).translate(0, 6.5, 0), wood); arm.add(spar);
-        const sail = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 9.6), sailMat); sail.position.set(1.9, 7.4, .1); arm.add(sail);
-        hub.add(arm);
-      }
-      g.add(hub); g.scale.setScalar(sc); return { g, hub };
-    };
-    for (const [wx, wz, sc] of [[66, -214, 1], [-38, -216, .75]]) {
-      const w = makeWindmill(sc); w.g.position.set(wx, cliffH(wx, wz), wz); scene.add(w.g); windmillBlades.push(w.hub);
-    }
-  }
+  // windmills removed; use up the same random numbers so the rest of the world stays where it was
+  for (let i = 0; i < 2260; i++) rand();
 
   // ruined aqueduct: real arches cut into an extruded wall
   {
@@ -1783,6 +1744,30 @@ function setupCastleDoor(root, holder, s) {
   exDoor.ready = true;
   return true;
 }
+
+/* ---------- distant mountain (behind the castle and hill town) ---------- */
+const MOUNTAIN = { x: 30, z: -540, width: 460, height: 160, y: -20 };   // tweak these to move or resize it
+new GLTFLoader().load(MOUNTAIN_URL,
+  (gltf) => {
+    const root = gltf.scene; root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+    const sx = MOUNTAIN.width / Math.max(size.x, size.z), sy = MOUNTAIN.height / size.y;
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => {
+        mt.fog = false;                                   // the game fog would hide it at this distance
+        if (mt.emissive) { mt.emissive.set(FOG_COLOR); mt.emissiveMap = null; mt.emissiveIntensity = .18; }   // light blue haze
+        mt.needsUpdate = true;
+      });
+    });
+    const wrap = new THREE.Group(); wrap.add(root); wrap.scale.set(sx, sy, sx);
+    wrap.position.set(MOUNTAIN.x - ctr.x * sx, MOUNTAIN.y - box.min.y * sy, MOUNTAIN.z - ctr.z * sx);
+    scene.add(wrap);
+  },
+  undefined,
+  (err) => { console.warn('Mountain load failed', err); toast('Mountain not found at ' + MOUNTAIN_URL + '. Upload it to the models folder.', 8000); }
+);
 
 /* ---------- castle landmark ---------- */
 let castleLoaded = false;
@@ -3155,7 +3140,6 @@ function tick(now) {
   beacon.userData.crystal.rotation.y += dt * 1.2;
   beacon.userData.crystal.position.y = 2.4 + Math.sin(time * 1.6) * .15;
   if (waterfallTex) waterfallTex.offset.y -= dt * .9;
-  for (const w of windmillBlades) w.rotation.z += dt * .5;
 
   if (started) { updateMissions(dt); updateWorld(dt); if ((frameN++ & 1) === 0) drawMinimap(); }
   renderer.render(scene, camera);
