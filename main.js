@@ -3180,3 +3180,14 @@ function tick(now) {
   renderer.render(scene, camera);
 }
 requestAnimationFrame(tick);
+
+/* ---------- stop double-tap / pinch from zooming the page ---------- */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = ':where(*){touch-action:manipulation} html,body{overscroll-behavior:none} canvas#game{touch-action:none}';
+  document.head.prepend(st);
+  let vp = document.querySelector('meta[name=viewport]');
+  if (!vp) { vp = document.createElement('meta'); vp.name = 'viewport'; document.head.appendChild(vp); }
+  vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+  for (const type of ['dblclick', 'gesturestart']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+})();
