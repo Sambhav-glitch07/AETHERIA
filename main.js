@@ -86,24 +86,30 @@ sun.shadow.mapSize.set(Q.shadow, Q.shadow);
 Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 170 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
-const BASE_LIGHT = { hc: hemi.color.getHex(), hg: hemi.groundColor.getHex(), hi: hemi.intensity, si: sun.intensity, fn: scene.fog.near };
+const BASE_LIGHT = { hc: hemi.color.getHex(), hg: hemi.groundColor.getHex(), hi: hemi.intensity, si: sun.intensity, fn: scene.fog.near, fc: FOG_COLOR };
 
 /* ---------- sky ---------- */
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(1000, 32, 16),
   new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: sunDir } },
+    uniforms: { sunDir: { value: sunDir }, night: { value: 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: [
-      'varying vec3 vP; uniform vec3 sunDir;',
+      'varying vec3 vP; uniform vec3 sunDir; uniform float night;',
       'void main(){',
       '  vec3 d = normalize(vP); float h = d.y;',
-      '  vec3 hor = vec3(.706,.839,.961); vec3 top = vec3(.10,.36,.80);',
-      '  vec3 col = mix(hor, top, pow(clamp(h,0.,1.), .42));',
+      '  vec3 hor = vec3(.66,.90,.98); vec3 top = vec3(.01,.27,.68);',
+      '  vec3 col = mix(hor, top, pow(clamp(h,0.,1.), .5));',
       '  if (h < 0.) col = mix(hor, vec3(.55,.72,.86), clamp(-h*3.,0.,1.));',
       '  float s = max(dot(d, normalize(sunDir)), 0.);',
       '  col += vec3(1.,.85,.6) * pow(s, 24.) * .35 + vec3(1.,.95,.8) * pow(s, 900.) * 2.;',
+      '  if (night > .5) {',
+      '    col = mix(vec3(.07,.12,.24), vec3(.005,.01,.05), pow(clamp(h,0.,1.), .5));',
+      '    vec3 c = floor(d * 220.); float n = fract(sin(dot(c, vec3(12.99,78.23,37.72))) * 43758.55);',
+      '    col += step(.997, n) * step(.03, h) * .9;',
+      '    col += vec3(.75,.82,1.) * (smoothstep(.9993, .9996, s) + pow(s, 60.) * .15);',
+      '  }',
       '  gl_FragColor = vec4(col, 1.);',
       '}'
     ].join('\n')
@@ -131,10 +137,10 @@ const cloudGroup = new THREE.Group(); scene.add(cloudGroup);
   });
   const nCl = Q.clouds || 8, per = nCl > 12 ? 10 : 7;
   for (let k = 0; k < nCl; k++) {
-    const far = rr(0, 1) < .62, ang = rr(0, 6.283), dist = far ? rr(650, 1100) : rr(330, 620), base = far ? rr(190, 330) : rr(210, 300);
-    const w = far ? rr(420, 760) : rr(260, 440), hgt = w * rr(.28, .4), cx = Math.cos(ang) * dist, cz = Math.sin(ang) * dist;
+    const far = rr(0, 1) < .62, ang = rr(0, 6.283), dist = far ? rr(650, 1100) : rr(330, 620), base = far ? rr(130, 320) : rr(190, 300);
+    const w = far ? rr(500, 900) : rr(300, 500), hgt = w * rr(.28, .4), cx = Math.cos(ang) * dist, cz = Math.sin(ang) * dist;
     for (let i = 0; i < per; i++) {
-      const u = rr(-1, 1), edge = 1 - Math.abs(u) * .55, yy = rr(0, 1), shade = .78 + .22 * yy, sz = w * rr(.3, .5) * (.6 + .5 * edge);
+      const u = rr(-1, 1), edge = 1 - Math.abs(u) * .55, yy = rr(0, 1), shade = .86 + .18 * yy, sz = w * rr(.3, .5) * (.6 + .5 * edge);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex[i % 3], color: new THREE.Color(shade * .94 + .03, shade * .97 + .03, shade + .04), transparent: true, opacity: rr(.9, 1), depthWrite: false, fog: false, rotation: rr(-.25, .25) }));
       sp.position.set(cx + u * w * .5 + rr(-.1, .1) * w, base + yy * hgt * edge, cz + rr(-.25, .25) * w);
       sp.scale.set(sz, sz * .72, 1); cloudGroup.add(sp);
@@ -436,7 +442,7 @@ const detailTex = canvasTex(256, 256, (g, w, h) => {   // fine grain multiplied 
 detailTex.repeat.set(WORLD / 5, WORLD / 5);
 
 const TC = {
-  meadowA: new THREE.Color(0x40592a), meadowB: new THREE.Color(0x627a38), dry: new THREE.Color(0x857f48), forest: new THREE.Color(0x2b4322),
+  meadowA: new THREE.Color(0x1f7a24), meadowB: new THREE.Color(0x49a832), dry: new THREE.Color(0x78ac34), forest: new THREE.Color(0x125226),
   dirt: new THREE.Color(0x6f6548), sand: new THREE.Color(0xd9c98f), rock: new THREE.Color(0x85867f), rockWarm: new THREE.Color(0x8f8068),
   snow: new THREE.Color(0xf2f6fa), haze: new THREE.Color(FOG_COLOR)
 };
@@ -671,14 +677,14 @@ let treeSet = null;   // kept so the Ultra nature pack can swap nearby trees for
 function buildTuftData(blades) {
   const pos = [], col = [], nor = [], idx = [];
   const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  const ROOT = [.10, .16, .05], MID = [.27, .40, .13], TIP = [.47, .57, .23], TIP2 = [.69, .63, .36];   // dark root -> saturated emerald -> glowing lime (some yellow tips)
+  const ROOT = [.03, .27, .07], MID = [.14, .57, .12], TIP = [.40, .80, .18], TIP2 = [.66, .86, .24];   // dark root -> saturated emerald -> glowing lime (some yellow tips)
   const lin = (c) => c.map(v => Math.pow(v, 2.2));
   const ROWS = [0, .34, .68];
   for (let b = 0; b < blades; b++) {
     const a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * .3;
     const ox = Math.cos(a) * r, oz = Math.sin(a) * r;
     const yaw = Math.random() * 6.2832, rx = Math.cos(yaw), rz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);   // right / forward
-    const h = .28 + Math.pow(Math.random(), 1.4) * .68, w = .016 + Math.random() * .020, bend = .12 + Math.pow(Math.random(), 2) * .8;
+    const h = .28 + Math.pow(Math.random(), 1.4) * .68, w = .022 + Math.random() * .026, bend = .12 + Math.pow(Math.random(), 2) * .65;
     const shade = .85 + Math.random() * .3, tipCol = Math.random() < .18 ? TIP2 : TIP;
     // soft, upward-leaning normal so grass takes the same light as the ground instead of looking like flat paper
     let nx = fx * .35, ny = .9, nz = fz * .35; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
@@ -703,11 +709,11 @@ const GrassField = (function () {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(td.col, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(td.nor, 3));
   geo.setIndex(td.idx);
-  const U = { uWind: { value: 0 }, uPlayer: { value: new THREE.Vector3(START.x, 0, START.z) }, uFar: { value: Q.grassDist } };
+  const U = { uWind: { value: 0 }, uPlayer: { value: new THREE.Vector3(START.x, 0, START.z) }, uFar: { value: Q.grassDist }, uGlow: { value: 1 } };
   // wind + distance fade, shared by every grass material (hRef = height at which a blade is fully "loose")
   function patch(mat, hRef, noFlip) {
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uWind = U.uWind; sh.uniforms.uPlayer = U.uPlayer; sh.uniforms.uFar = U.uFar;
+      sh.uniforms.uWind = U.uWind; sh.uniforms.uPlayer = U.uPlayer; sh.uniforms.uFar = U.uFar; sh.uniforms.uGlow = U.uGlow; sh.fragmentShader = 'uniform float uGlow;\n' + sh.fragmentShader;
       sh.vertexShader = 'uniform float uWind;\nuniform vec3 uPlayer;\nuniform float uFar;\n' + sh.vertexShader.replace('#include <begin_vertex>',
         `#include <begin_vertex>
          vec3 gIp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -727,7 +733,7 @@ const GrassField = (function () {
         // procedural tufts keep the same soft light on both faces of a blade (three.js would flip the normal on the back side)
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/normal\s*\*=\s*faceDirection;/, ''));
         // sun-lit glow in the blade tips (backlit grass look)
-        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vColor * smoothstep(0.12, 0.45, vColor.g) * 0.18;\n#include <opaque_fragment>');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += vColor * smoothstep(0.12, 0.45, vColor.g) * 0.28 * uGlow;\n#include <opaque_fragment>');
       }
     };
   }
@@ -797,7 +803,7 @@ const GrassField = (function () {
   function reset() { cells.forEach(c => { if (c) for (const m of c.meshes) { scene.remove(m); m.dispose(); } }); cells.clear(); ensure(player.pos.x, player.pos.z, 400); }
   ensure(START.x, START.z, 400);   // grass around the starting area is ready before the first frame
   return {
-    patch, reset, base: procedural[0],
+    patch, reset, base: procedural[0], glow: U.uGlow,
     setVariants(list) { variants = list && list.length ? list : procedural; reset(); },
     update(dt) {
       if (Q.wind) U.uWind.value += dt;
@@ -1746,6 +1752,8 @@ function setupCastleDoor(root, holder, s) {
 }
 
 /* ---------- distant mountain (behind the castle and hill town) ---------- */
+const mountainMats = [];
+let night = false;
 const MOUNTAIN = { x: 30, z: -480, width: 460, height: 170, y: -20 };   // tweak these to move or resize it
 new GLTFLoader().load(MOUNTAIN_URL,
   (gltf) => {
@@ -1757,7 +1765,7 @@ new GLTFLoader().load(MOUNTAIN_URL,
       if (!o.isMesh) return;
       (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => {
         mt.fog = false;                                   // the game fog would hide it at this distance
-        if (mt.emissive) { mt.emissive.set(FOG_COLOR); mt.emissiveMap = null; mt.emissiveIntensity = .18; }   // light blue haze
+        if (mt.emissive) { mt.emissive.set(FOG_COLOR); mt.emissiveMap = null; mt.emissiveIntensity = night ? .02 : .28; mountainMats.push(mt); }   // light blue haze
         mt.needsUpdate = true;
       });
     });
@@ -2232,7 +2240,7 @@ function fadeTo(fn) {
 function setInterior(on) {
   inside = on;
   if (on) { hemi.color.set(0xffe6c0); hemi.groundColor.set(0x6a5744); hemi.intensity = 1.5; sun.intensity = 1.0; scene.fog.color.set(0x16110d); scene.fog.near = 20; scene.fog.far = 70; }
-  else { hemi.color.setHex(BASE_LIGHT.hc); hemi.groundColor.setHex(BASE_LIGHT.hg); hemi.intensity = BASE_LIGHT.hi; sun.intensity = BASE_LIGHT.si; scene.fog.color.set(FOG_COLOR); scene.fog.near = BASE_LIGHT.fn; scene.fog.far = Q.fog; }
+  else { hemi.color.setHex(BASE_LIGHT.hc); hemi.groundColor.setHex(BASE_LIGHT.hg); hemi.intensity = BASE_LIGHT.hi; sun.intensity = BASE_LIGHT.si; scene.fog.color.setHex(BASE_LIGHT.fc); scene.fog.near = BASE_LIGHT.fn; scene.fog.far = Q.fog; }
 }
 function teleport(x, z, face, yaw) {
   player.pos.set(x, groundAt(x, z), z); player.vy = 0; player.onGround = true; vel.set(0, 0);
@@ -3039,6 +3047,33 @@ function applyGfxLive() {
   $('gfxClose').addEventListener('click', close);
   back.addEventListener('click', (e) => { if (e.target === back) close(); });
   window.addEventListener('keydown', (e) => { if (e.code === 'KeyG' && !e.repeat) (back.classList.contains('open') ? close() : open()); });
+})();
+
+/* ---------- day / night button (or press N) ---------- */
+(function () {
+  const day = Object.assign({}, BASE_LIGHT, { sc: sun.color.getHex(), ex: renderer.toneMappingExposure });
+  const dark = { hc: 0x6f86c8, hg: 0x172338, hi: .75, si: .9, fn: day.fn, fc: 0x121e3c, sc: 0x9db8ff, ex: 1.0 };
+  const b = document.createElement('button');
+  b.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:calc(50% + 34px);width:44px;height:44px;border-radius:50%;border:2px solid #e6c77a;background:rgba(20,30,50,.75);font-size:20px;z-index:20;cursor:pointer';
+  function apply() {
+    const L = night ? dark : day;
+    for (const k of ['hc', 'hg', 'hi', 'si', 'fc']) BASE_LIGHT[k] = L[k];
+    sun.color.setHex(L.sc); renderer.toneMappingExposure = L.ex;
+    if (!inside) { hemi.color.setHex(L.hc); hemi.groundColor.setHex(L.hg); hemi.intensity = L.hi; sun.intensity = L.si; scene.fog.color.setHex(L.fc); }
+    sky.material.uniforms.night.value = night ? 1 : 0;
+    GrassField.glow.value = night ? .05 : 1;
+    cloudGroup.children.forEach(c => { const u = c.userData; u.day = u.day || c.material.color.clone(); c.material.color.copy(u.day); if (night) c.material.color.multiply(new THREE.Color(0x2a3658)); });
+    scene.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m && m.envMap && 'envMapIntensity' in m) { if (m.userData.env === undefined) m.userData.env = m.envMapIntensity; m.envMapIntensity = m.userData.env * (night ? .2 : 1); } });
+    mountainMats.forEach(m => { m.emissive.setHex(L.fc); m.emissiveIntensity = night ? .02 : .28; });
+    b.textContent = night ? '☀️' : '🌙'; b.title = night ? 'Switch to day' : 'Switch to night';
+  }
+  const flip = () => { night = !night; apply(); try { localStorage.setItem('aetheria_night', night ? '1' : '0'); } catch (e) { /* ignore */ } };
+  b.addEventListener('pointerdown', (e) => e.stopPropagation());
+  b.addEventListener('click', () => { flip(); b.blur(); });
+  window.addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !e.repeat) flip(); });
+  document.body.appendChild(b);
+  try { night = localStorage.getItem('aetheria_night') === '1'; } catch (e) { /* ignore */ }
+  apply();
 })();
 
 /* =====================================================================
