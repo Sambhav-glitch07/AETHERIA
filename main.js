@@ -704,7 +704,7 @@ function buildTuftData(blades) {
 
 const GrassField = (function () {
   const CELL = 16, cells = new Map(), tmpC = new THREE.Color(), d = new THREE.Object3D();
-  const td = buildTuftData(isMobile ? 13 : 18), geo = new THREE.BufferGeometry();
+  const td = buildTuftData(isMobile ? 9 : 13), geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(td.pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(td.col, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(td.nor, 3));
@@ -1821,7 +1821,7 @@ new GLTFLoader().load(CASTLE_URL,
    ===================================================================== */
 const stick = { x: 0, y: 0 };
 const keys = {};
-let sprintBtn = false, jumpReq = false;
+let sprintBtn = false, jumpReq = false, stamina = 100;
 let camYaw = 0, camPitch = .32, camDist = 6.2;
 let started = false;
 
@@ -1910,7 +1910,7 @@ function updatePlayer(dt) {
   const ky = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const ix = kx + stick.x, iy = ky + stick.y;
   const mag = Math.min(1, Math.hypot(ix, iy));
-  const sprint = sprintBtn || keys.ShiftLeft || keys.ShiftRight;
+  const sprint = (sprintBtn || keys.ShiftLeft || keys.ShiftRight) && stamina > 1;
   let tvx = 0, tvz = 0; moveMag = 0;
   if (started && !transitioning && !cine.lock && mag > .08) {
     const s = Math.sin(camYaw), c = Math.cos(camYaw);
@@ -3190,4 +3190,105 @@ requestAnimationFrame(tick);
   if (!vp) { vp = document.createElement('meta'); vp.name = 'viewport'; document.head.appendChild(vp); }
   vp.content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
   for (const type of ['dblclick', 'gesturestart']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+})();
+
+/* ---------- bosses, items, upgrades, stamina ---------- */
+(function () {
+  const KEY = 'aetheria_rpg';
+  let R = { coins: 0, ore: 0, potion: 1, weapon: 0, health: 0, stam: 0, boss: 0 };
+  try { if (localStorage.getItem(SAVE_KEY)) Object.assign(R, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* ignore */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(R)); } catch (e) { /* ignore */ } };
+  const maxStam = () => 100 + R.stam * 25;
+
+  const baseStats = applyLevelStats;
+  applyLevelStats = (heal) => { baseStats(false); combat.maxHp += R.health * 30; if (heal) { combat.hp = combat.maxHp; combat.mp = combat.maxMp; } };
+  applyLevelStats(false);
+
+  const baseDamage = damageEnemy;
+  damageEnemy = (e, dmg, fx, fz, kb) => {
+    const was = e.dead;
+    baseDamage(e, Math.round(dmg * (1 + .2 * R.weapon)), fx, fz, e.boss ? kb * .25 : kb);
+    if (was || !e.dead) return;
+    if (e.boss) {
+      e.respawn = 1e9; R.boss = Math.max(R.boss, e.boss); R.coins += 150 * e.boss; R.ore += 5; R.potion += 2;
+      toast('BOSS HARA DIYA!  +' + 150 * e.boss + ' coins, +5 ore, +2 potion', 4500);
+    } else {
+      R.coins += 10 + Math.floor(Math.random() * 11); R.ore += 1; if (Math.random() < .35) R.potion++;
+    }
+    save(); draw();
+  };
+
+  const baseDodge = startDodge;
+  startDodge = () => { if (stamina < 25) { toast('Stamina kam hai', 1200); return; } stamina -= 25; baseDodge(); };
+
+  // bosses appear one by one as you level up
+  const BOSSES = [
+    { name: 'Stone Guardian', kind: 'stag', lvl: 3, t: .4, size: 1.8, hp: 5 },
+    { name: 'Shadow Fox King', kind: 'fox', lvl: 6, t: .66, size: 2.2, hp: 9 },
+    { name: 'Crystal Titan', kind: 'crystal', lvl: 10, t: .93, size: 2.8, hp: 14 }
+  ];
+  let spawned = 0;
+  function checkBoss() {
+    const i = R.boss, B = BOSSES[i];
+    if (!B || spawned > i || prog.level < B.lvl || inside || combat.dead) return;
+    const f = pathFrame(B.t), e = spawnEnemy(B.kind, f.p.x, f.p.z, B.lvl);
+    e.boss = i + 1; e.T = Object.assign({}, e.T, { scale: e.T.scale * B.size, dmg: Math.round(e.T.dmg * 1.5) });
+    e.hp = e.maxHp = Math.round(e.maxHp * B.hp); e.height *= B.size; e.group.scale.setScalar(e.T.scale);
+    e.el.querySelector('.elv').textContent = 'BOSS ' + B.name;
+    spawned = i + 1; toast('BOSS aaya: ' + B.name + '!  Raaste par dhoondo.', 4500);
+  }
+
+  // ore crystals to collect along the path
+  const geo = new THREE.OctahedronGeometry(.3), mat = new THREE.MeshBasicMaterial({ color: 0x66f0ff });
+  const items = [];
+  for (let i = 0; i < 12; i++) {
+    const f = pathFrame(.08 + i * .074), side = i % 2 ? 3.5 : -3.5;
+    const m = new THREE.Mesh(geo, mat); m.position.set(f.p.x + f.nx * side, 0, f.p.z + f.nz * side);
+    m.position.y = groundAt(m.position.x, m.position.z) + .9; scene.add(m); items.push({ m, wait: 0 });
+  }
+
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 100px);z-index:20;color:#fff;font:bold 12px sans-serif;background:rgba(20,30,50,.75);border-radius:10px;padding:6px 8px;width:190px';
+  box.innerHTML = '<div style="height:7px;background:#333;border-radius:4px"><div style="height:100%;border-radius:4px;background:#ffb52e"></div></div><div style="margin:5px 0"></div><button>Potion</button> <button>Upgrade</button>';
+  const shop = document.createElement('div');
+  shop.style.cssText = 'display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;background:#14203a;border:2px solid #e6c77a;border-radius:12px;padding:12px;color:#fff;font:bold 14px sans-serif;width:270px;max-height:90vh;overflow:auto;text-align:center';
+  document.body.append(box, shop);
+  const bar = box.firstChild.firstChild, info = box.children[1], [bPot, bShop] = box.querySelectorAll('button');
+  const UP = [['weapon', 'Weapon (+20% damage)'], ['health', 'Health (+30 HP)'], ['stam', 'Stamina (+25)']];
+  const cost = (k) => ({ coins: 50 * (R[k] + 1), ore: 2 * (R[k] + 1) });
+  function draw() {
+    info.textContent = 'Coins ' + R.coins + ' · Ore ' + R.ore + ' · Potion ' + R.potion;
+    shop.innerHTML = '<div>Upgrades</div>' + UP.map(([k, n]) => '<button data-k="' + k + '" style="display:block;width:100%;margin-top:8px;padding:8px">' + n + ' Lv.' + R[k] + '<br>' + (R[k] >= 5 ? 'MAX' : cost(k).coins + ' coins + ' + cost(k).ore + ' ore') + '</button>').join('') + '<button style="margin-top:10px;padding:6px 18px">Close</button>';
+  }
+  shop.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button'); if (!b) return;
+    const k = b.dataset.k; if (!k) { shop.style.display = 'none'; return; }
+    const c = cost(k);
+    if (R[k] >= 5) return;
+    if (R.coins < c.coins || R.ore < c.ore) { toast('Coins ya ore kam hai', 1500); return; }
+    R.coins -= c.coins; R.ore -= c.ore; R[k]++; applyLevelStats(k === 'health'); save(); draw();
+  });
+  bShop.addEventListener('click', () => { shop.style.display = 'block'; bShop.blur(); });
+  bPot.addEventListener('click', () => {
+    bPot.blur();
+    if (R.potion < 1 || combat.dead || combat.hp >= combat.maxHp) return;
+    R.potion--; combat.hp = Math.min(combat.maxHp, combat.hp + combat.maxHp * .5); save(); draw();
+  });
+  for (const el of [box, shop]) el.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+  draw();
+
+  setInterval(() => {
+    if (!started || document.hidden) return;
+    const running = (sprintBtn || keys.ShiftLeft || keys.ShiftRight) && moveMag > .1;
+    stamina = clamp(stamina + (running ? -2 : 1.8), 0, maxStam());
+    bar.style.width = stamina / maxStam() * 100 + '%';
+    for (const it of items) {
+      if (it.wait > 0) { it.wait -= .1; if (it.wait <= 0) it.m.visible = true; continue; }
+      it.m.rotation.y += .15;
+      if (!inside && Math.hypot(it.m.position.x - player.pos.x, it.m.position.z - player.pos.z) < 1.4) {
+        it.m.visible = false; it.wait = 60; R.ore++; save(); draw(); toast('+1 ore', 900);
+      }
+    }
+    checkBoss();
+  }, 100);
 })();
