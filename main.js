@@ -2364,7 +2364,7 @@ function refreshLevelUI() {
   if (!xpFill) {
     const mp = $('mpFill'), bar = mp && mp.parentNode;
     if (bar && bar.parentNode) {
-      const b = document.createElement('div'); b.className = 'bar'; b.style.cssText = 'height:5px;margin-top:3px';
+      const b = document.createElement('div'); b.className = 'bar xpbar'; b.style.cssText = 'height:5px;margin-top:3px';
       const i = document.createElement('i'); i.style.cssText = 'width:0;background:linear-gradient(#ffe38a,#e0a92f)'; b.appendChild(i);
       bar.parentNode.insertBefore(b, bar.nextSibling); xpFill = i;
     }
@@ -2468,6 +2468,11 @@ function applyEnemyGlb(e, gltf, fit) {
       if ('envMapIntensity' in c) { c.envMap = getEnv(); c.envMapIntensity = 1.1; }   // metal needs an environment, otherwise it renders black
       if ('metalness' in c) { c.metalness = Math.min(c.metalness, .35); c.roughness = Math.max(c.roughness, .55); }
       if (c.color) c.color.multiplyScalar(1.45);
+      if (c.emissive) {
+        const rim = e.boss ? 'vec3(1.0,.62,.15)' : 'vec3(1.0,.22,.16)';
+        c.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor.rgb += ' + rim + ' * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0) * .7;'); };
+        c.customProgramCacheKey = () => 'rim' + rim;
+      }
       c.needsUpdate = true; return c;
     };   // own copy so hit-flash is per enemy
     o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
@@ -2517,7 +2522,7 @@ function loadEnemyGlb() { new GLTFLoader().load(ENEMY_URL,
       const root = gltf.scene; shrinkTextures(root, Q.tex); root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
       const fit = { s: ENEMY_HEIGHT / size.y, ctr, minY: box.min.y };
-      for (const e of enemies) { try { applyEnemyGlb(e, gltf, fit); } catch (er) { console.warn('enemy swap failed', er); } }
+      for (const e of enemies) { try { if (!e.boss) applyEnemyGlb(e, gltf, fit); } catch (er) { console.warn('enemy swap failed', er); } }
     } catch (err) { console.error(err); }
   },
   undefined,
@@ -3223,9 +3228,9 @@ requestAnimationFrame(tick);
 
   // bosses appear one by one as you level up
   const BOSSES = [
-    { name: 'Stone Guardian', kind: 'stag', lvl: 3, t: .4, size: 1.8, hp: 5 },
-    { name: 'Shadow Fox King', kind: 'fox', lvl: 6, t: .66, size: 2.2, hp: 9 },
-    { name: 'Crystal Titan', kind: 'crystal', lvl: 10, t: .93, size: 2.8, hp: 14 }
+    { name: 'Stone Guardian', file: 'normal.glb', kind: 'stag', lvl: 1, t: .4, size: 1.8, hp: 3 },
+    { name: 'Shadow Fox King', file: 'enemy.glb', kind: 'fox', lvl: 6, t: .66, size: 2.2, hp: 9 },
+    { name: 'Crystal Titan', file: 'hardcore.glb', kind: 'crystal', lvl: 10, t: .93, size: 2.8, hp: 14 }
   ];
   let spawned = 0;
   function checkBoss() {
@@ -3235,8 +3240,23 @@ requestAnimationFrame(tick);
     e.boss = i + 1; e.T = Object.assign({}, e.T, { scale: e.T.scale * B.size, dmg: Math.round(e.T.dmg * 1.5) });
     e.hp = e.maxHp = Math.round(e.maxHp * B.hp); e.height *= B.size; e.group.scale.setScalar(e.T.scale);
     e.el.querySelector('.elv').textContent = 'BOSS ' + B.name;
+    addAura(e, 0xffa628, 1.5);
+    new GLTFLoader().load('models/' + B.file, (gltf) => {
+      try {
+        shrinkTextures(gltf.scene, 1024); gltf.scene.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(gltf.scene);
+        applyEnemyGlb(e, gltf, { s: ENEMY_HEIGHT / bb.getSize(new THREE.Vector3()).y, ctr: bb.getCenter(new THREE.Vector3()), minY: bb.min.y });
+      } catch (er) { console.warn('boss model failed', er); }
+    }, undefined, () => toast('models/' + B.file + ' nahi mila', 5000));
     spawned = i + 1; toast('BOSS aaya: ' + B.name + '!  Raaste par dhoondo.', 4500);
   }
+
+  const auraGeo = new THREE.RingGeometry(.55, .85, 32).rotateX(-Math.PI / 2);
+  function addAura(e, color, r) {
+    const ring = new THREE.Mesh(auraGeo, addMat(color, .55)); ring.position.y = .08; ring.scale.setScalar(r / e.T.scale);
+    e.group.add(ring);
+  }
+  for (const e of enemies) addAura(e, 0xff4a35, 1);
 
   // ore crystals to collect along the path
   const geo = new THREE.OctahedronGeometry(.3), mat = new THREE.MeshBasicMaterial({ color: 0x66f0ff });
@@ -3248,16 +3268,25 @@ requestAnimationFrame(tick);
   }
 
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 100px);z-index:20;color:#fff;font:bold 12px sans-serif;background:rgba(20,30,50,.75);border-radius:10px;padding:6px 8px;width:190px';
-  box.innerHTML = '<div style="height:7px;background:#333;border-radius:4px"><div style="height:100%;border-radius:4px;background:#ffb52e"></div></div><div style="margin:5px 0"></div><button>Potion</button> <button>Upgrade</button>';
+  const css = document.createElement('style');
+  css.textContent = `.xpbar::before,.xpbar::after{content:none!important}
+  .rpg{position:fixed;left:12px;top:calc(env(safe-area-inset-top,0px) + 100px);z-index:20;width:200px;padding:8px;border-radius:14px;color:#fff3cf;font:bold 12px Georgia,serif;background:linear-gradient(160deg,rgba(38,54,92,.92),rgba(14,22,44,.88));border:1.5px solid #c9a55c;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+  .rpg .st{height:9px;border-radius:6px;background:#0b1020;overflow:hidden;border:1px solid #7d6a3c}.rpg .st i{display:block;height:100%;background:linear-gradient(#ffd96a,#f08a1c)}
+  .rpg .chips{display:flex;gap:4px;margin:7px 0}.rpg .chips span{flex:1;text-align:center;padding:4px 0;border-radius:8px;background:rgba(255,255,255,.1)}
+  .rpg button,.shop button{border:1px solid #e6c77a;border-radius:9px;color:#fff3cf;font:bold 12px Georgia,serif;background:linear-gradient(#3b5c9c,#1d2f57)}
+  .rpg button{width:48%;padding:7px 0}.rpg button+button{margin-left:4%}`;
+  document.head.appendChild(css);
+  box.className = 'rpg';
+  box.innerHTML = '<div class="st"><i></i></div><div class="chips"></div><button>🧪 Potion</button><button>⚒️ Upgrade</button>';
   const shop = document.createElement('div');
   shop.style.cssText = 'display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;background:#14203a;border:2px solid #e6c77a;border-radius:12px;padding:12px;color:#fff;font:bold 14px sans-serif;width:270px;max-height:90vh;overflow:auto;text-align:center';
   document.body.append(box, shop);
-  const bar = box.firstChild.firstChild, info = box.children[1], [bPot, bShop] = box.querySelectorAll('button');
+  shop.className = 'shop';
+  const bar = box.querySelector('.st i'), info = box.children[1], [bPot, bShop] = box.querySelectorAll('button');
   const UP = [['weapon', 'Weapon (+20% damage)'], ['health', 'Health (+30 HP)'], ['stam', 'Stamina (+25)']];
   const cost = (k) => ({ coins: 50 * (R[k] + 1), ore: 2 * (R[k] + 1) });
   function draw() {
-    info.textContent = 'Coins ' + R.coins + ' · Ore ' + R.ore + ' · Potion ' + R.potion;
+    info.innerHTML = '<span>🪙 ' + R.coins + '</span><span>💎 ' + R.ore + '</span><span>🧪 ' + R.potion + '</span>';
     shop.innerHTML = '<div>Upgrades</div>' + UP.map(([k, n]) => '<button data-k="' + k + '" style="display:block;width:100%;margin-top:8px;padding:8px">' + n + ' Lv.' + R[k] + '<br>' + (R[k] >= 5 ? 'MAX' : cost(k).coins + ' coins + ' + cost(k).ore + ' ore') + '</button>').join('') + '<button style="margin-top:10px;padding:6px 18px">Close</button>';
   }
   shop.addEventListener('click', (ev) => {
@@ -3291,4 +3320,32 @@ requestAnimationFrame(tick);
     }
     checkBoss();
   }, 100);
+})();
+
+
+/* ---------- new player card (HP / MP / XP) ---------- */
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+  #card{gap:11px;padding:8px 14px 9px 9px;border-radius:18px;border:1.5px solid #c9a55c;background:linear-gradient(150deg,rgba(40,58,98,.92),rgba(11,18,36,.88));box-shadow:0 6px 20px rgba(0,0,0,.45),inset 0 0 0 3px rgba(0,0,0,.25),inset 0 0 0 4px rgba(227,198,119,.28)}
+  #card .avWrap{width:58px;height:auto;display:flex;flex-direction:column;align-items:center;gap:4px}
+  #card #avatar{width:52px;height:52px}
+  #card #lv{position:static;min-width:58px;padding:3px 2px;font-size:8px;line-height:1.25;letter-spacing:0}
+  #card #pname{font-size:14px}
+  #card .bar{width:176px;height:17px;margin-top:5px;border-radius:9px}
+  #card .bar.mp{height:14px}
+  #card .bar::before{content:'❤';font-size:10px;letter-spacing:0}
+  #card .bar.mp::before{content:'✦'}
+  #card .bar::after{background:linear-gradient(rgba(255,255,255,.28),rgba(255,255,255,0) 52%)}
+  #card .bar .num{font-size:10px}
+  #card .bar.mp .num{font-size:9px}
+  #card .bar i{background:linear-gradient(#ff8f8a,#e23b45 50%,#a3182c)}
+  #card .bar i.low{background:linear-gradient(#ffc09a,#ff5a1e 50%,#b82a00)}
+  #card .bar.mp i{background:linear-gradient(#9fe0ff,#2f93e8 50%,#1c5fb0)}
+  #card .bar.xpbar{height:6px!important;margin-top:6px!important;border-width:1px}
+  #card .bar.xpbar::before,#card .bar.xpbar::after{content:none}
+  #card .bar.xpbar i{background:linear-gradient(#ffe38a,#e0a92f)}
+  body .rpg{display:none;top:calc(env(safe-area-inset-top,0px) + 122px)}
+  body.playing .rpg{display:block}`;
+  document.head.appendChild(st);
 })();
