@@ -1028,7 +1028,7 @@ gl_FragColor=vec4(c,smoothstep(1.,.9,r));}`;
  return{
   on:true,
   tick:0,
-  begin(){if(matchMedia('(pointer:coarse)').matches)lighter();state='board';show(false);say('Welcome, Aetheria Player',3800)},
+  begin(){if(matchMedia('(pointer:coarse)').matches)lighter();state='board';document.body.classList.remove('intro');show(false);say('Welcome, Aetheria Player',3800)},
   finish(){place4=standing();state='portal';pt=0;for(const b of ai)b.g.visible=false;
    const a=(me.n/N)*Math.PI*2+.45,p=path(a),d=path(a+.02).sub(p);
    portal=makePortal();portal.g.position.set(p.x,9,p.z);portal.g.rotation.y=Math.atan2(d.x,d.z);
@@ -4445,7 +4445,8 @@ gl_FragColor=vec4(c,smoothstep(1.,.9,r));}`;
   const src = $('rallySrc').textContent.split('<\\/' + 'script').join('<' + '/script');
 
   const css = document.createElement('style');
-  css.textContent = `#rallyFrame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:35;background:#05020c;opacity:0;transition:opacity .6s}
+  css.textContent = `body.rally #gfxBtn,body.rally #gfxBack{display:none!important}
+  #rallyFrame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:35;background:#05020c;opacity:0;transition:opacity .6s}
   #rallyLoad{position:fixed;inset:0;z-index:34;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;background:radial-gradient(circle,#3b0f6e,#05020c 70%);font:700 20px var(--title);letter-spacing:.14em;color:#ecd6ff}
   #rallyLoad button{display:none;font:600 13px var(--title);padding:8px 18px;border-radius:20px;border:1px solid #c9a2ff;background:#1b0b33;color:#fff}
   #ach{position:fixed;left:50%;top:calc(var(--st) + 14px);z-index:36;transform:translate(-50%,-160%);transition:transform .7s cubic-bezier(.2,1.4,.4,1);padding:12px 26px;border-radius:14px;border:2px solid var(--gold);background:linear-gradient(#2a2110,#120d06);text-align:center;box-shadow:0 0 30px rgba(227,198,119,.6);white-space:nowrap;pointer-events:none}
@@ -4596,13 +4597,13 @@ gl_FragColor=vec4(c,smoothstep(1.,.9,r));}`;
   function closeFrame() {
     clearTimeout(giveUp);
     if (frame) frame.remove(); if (loader) loader.remove(); frame = loader = null;
-    rallyOn = false; release(); window.focus();
+    rallyOn = false; document.body.classList.remove('rally'); release(); window.focus();
   }
   function enter() {
     release(); cool = 40;
     noise(1.2, 500, .5);
     fadeTo(() => {
-      rallyOn = true; if (battleAudio) battleAudio.pause(); saveGame();
+      rallyOn = true; document.body.classList.add('rally'); if (battleAudio) battleAudio.pause(); saveGame();
       loader = document.createElement('div'); loader.id = 'rallyLoad';
       loader.innerHTML = '<span>Crossing the portal…</span><button>Return to Aetheria</button>';
       loader.querySelector('button').onclick = closeFrame;
