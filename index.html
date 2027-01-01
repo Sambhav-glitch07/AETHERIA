@@ -556,15 +556,34 @@ h1{font-size:clamp(36px,7vw,64px)}
 .short #mis{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px}.short #mis button{margin:0;font-size:16px}
 .short #gfx:not([hidden]){display:grid;grid-template-columns:auto auto;column-gap:20px;width:auto;font-size:16px}.short #gfx label{margin:3px 0}
 .short.opts #mis,.short.opts #msg{display:none}
+/* ---------- cockpit controls ---------- */
+.t{--c:#23d5c8;--s:clamp(84px,23vh,124px);width:var(--s);height:var(--s);padding:0;opacity:1;border:0;border-radius:50%;color:#fff;font:700 13px 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.22em;text-transform:uppercase;z-index:5;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+ bottom:calc(18px + env(safe-area-inset-bottom,0px));background:radial-gradient(circle at 50% 38%,#12395acc,#060f1fd9 68%);box-shadow:0 0 0 2px var(--c),0 0 20px color-mix(in srgb,var(--c) 60%,transparent),inset 0 0 22px color-mix(in srgb,var(--c) 40%,transparent);transition:transform .07s,filter .07s}
+@media (pointer:coarse){.t{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}}
+.t::before{content:'';position:absolute;inset:-9px;border-radius:50%;border:2px dashed color-mix(in srgb,var(--c) 65%,transparent);pointer-events:none}
+.t svg{width:44%;height:44%;fill:none;stroke:var(--c);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px var(--c));pointer-events:none}
+.t.down{transform:scale(.93);filter:brightness(1.7)}
+.t.down::before{border-style:solid}
+.t[data-k=l]{left:max(44px,env(safe-area-inset-left,0px))!important}
+.t[data-k=r]{left:calc(max(44px,env(safe-area-inset-left,0px)) + clamp(84px,23vh,124px) + 24px)!important}
+.t[data-k=u]{--c:#19e3ff;--s:clamp(100px,29vh,150px);right:max(44px,env(safe-area-inset-right,0px))!important}
+.t[data-k=b]{--c:#ff3d9a;--f:100%;letter-spacing:.08em;right:calc(max(44px,env(safe-area-inset-right,0px)) + clamp(100px,29vh,150px) + 26px)!important}
+.t[data-k=b]::after{content:'';position:absolute;inset:4px;border-radius:50%;pointer-events:none;background:conic-gradient(#ffc46b var(--f),#ffffff1a 0);-webkit-mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px))}
+@media (pointer:coarse){#meter{display:none}
+ #hud{left:max(44px,env(safe-area-inset-left,0px));right:max(44px,env(safe-area-inset-right,0px))}
+ #speedo{right:max(44px,env(safe-area-inset-right,0px));top:40px;width:clamp(84px,24vh,130px)}}
+#info,#time{background:linear-gradient(135deg,#0a2238cc,#060f1f99);border:1px solid #23d5c888;border-left:3px solid #23d5c8;padding:5px 14px;border-radius:4px 14px 4px 14px;box-shadow:0 0 14px #23d5c844;align-self:flex-start;font-size:18px}
+#gear{background:#06121dcc;color:#fff;border:1px solid #23d5c8;box-shadow:0 0 12px #23d5c877;letter-spacing:.2em;text-transform:uppercase;font-size:14px;padding:8px 20px;border-radius:4px 14px 4px 14px}
+.menu #hud,.menu #meter,.menu #speedo,.menu #gear,.menu .t{display:none}
 </style>
 </head>
 <body class="menu">
 <div id="hud"><div id="info"></div><div id="time"></div></div>
 <div id="meter"><div id="fill"></div></div>
-<button class="t" data-k="l" style="left:12px" >Left</button>
-<button class="t" data-k="r" style="left:86px" >Right</button>
-<button class="t" data-k="u" style="right:12px">Go</button>
-<button class="t" data-k="b" style="right:86px">Boost</button>
+<button class="t" data-k="l" style="left:12px" ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-8 7 8 7"/></svg><span>Left</span></button>
+<button class="t" data-k="r" style="left:86px" ><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l8 7-8 7"/></svg><span>Right</span></button>
+<button class="t" data-k="u" style="right:12px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l7-7 7 7M5 19l7-7 7 7"/></svg><span>Go</span></button>
+<button class="t" data-k="b" style="right:86px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L5 14h6l-1 8 9-13h-6z"/></svg><span>Boost</span></button>
 <svg id="speedo" viewBox="0 0 100 100" aria-label="Speedometer"><circle cx="50" cy="50" r="47" fill="#1b1140bb"/><path d="M15 70A40 40 0 1 1 85 70" fill="none" stroke="#23d5c8" stroke-width="5" stroke-dasharray="2 6"/><line id="needle" x1="50" y1="50" x2="50" y2="16" stroke="#ff3d9a" stroke-width="3" style="transform-origin:50px 50px"/><circle cx="50" cy="50" r="4" fill="#fff"/><text id="kmh" x="50" y="75" text-anchor="middle" fill="#fff" font-size="18">0</text><text x="50" y="88" text-anchor="middle" fill="#fff" font-size="9">km/h</text></svg>
 <div id="goal"></div><div id="pop" role="status"></div>
 <button id="gear">Settings</button>
@@ -1058,10 +1077,12 @@ gl_FragColor=vec4(c,smoothstep(1.,.9,r));}`;
    }
    if(portal){portal.open=Math.min(1,portal.open+dt*.7);portal.u.o.value=portal.open;portal.u.t.value=t;portal.ring.scale.setScalar(.01+portal.open*(1+Math.sin(t*5)*.015))}
   },
-  hud(){if(state=='portal'){$('info').innerHTML='Portal open<br>'+Math.round(Math.hypot(portal.g.position.x-me.x,portal.g.position.z-me.z))+' m';$('goal').textContent='Enter the purple portal'}
+  hud(){boostBtn.style.setProperty('--f',me.boost*100+'%');if(state=='portal'){$('info').innerHTML='Portal open<br>'+Math.round(Math.hypot(portal.g.position.x-me.x,portal.g.position.z-me.z))+' m';$('goal').textContent='Enter the purple portal'}
    else if(state=='board'){$('info').textContent='';$('goal').textContent='Boarding'}}
  };
 })();
+document.querySelectorAll('.t').forEach(b=>{b.addEventListener('pointerdown',()=>b.classList.add('down'));['pointerup','pointercancel','lostpointercapture'].forEach(e=>b.addEventListener(e,()=>b.classList.remove('down')));b.addEventListener('contextmenu',e=>e.preventDefault())});
+const boostBtn=document.querySelector('.t[data-k=b]');
 AE.begin();requestAnimationFrame(frame);parent.postMessage({ae:'ready'},'*');
 
 <\/script>
